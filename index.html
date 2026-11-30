@@ -470,6 +470,12 @@ body.has-full{overflow:hidden}
           <input type="file" id="imp-file" accept=".json,application/json">
           <div id="imp-prev"></div>
         </div>
+        <div class="card" style="display:flex;flex-direction:column;gap:10px" id="rx-card" hidden>
+          <h3>Radiografías de HandyDentist</h3>
+          <p class="hint">Elegí la carpeta <b>D:\HandyDentist</b> de la compu del sensor. Las radiografías se suman a la ficha de cada paciente y a su historia clínica. Las que ya pasaste no se repiten, así que podés hacerlo cada tanto para traer las nuevas.</p>
+          <input type="file" id="rx-dir" webkitdirectory directory multiple>
+          <div id="rx-prev"></div>
+        </div>
         <div class="card" style="display:flex;flex-direction:column;gap:10px" id="gc-card">
           <h3>Google Calendar</h3>
           <p class="hint">Cada turno aparece como "Ocupado – consultorio" (sin datos del paciente) en el calendario "RN · Turnos". Lo que se cargue en "RN · Familia" bloquea la agenda.</p>
@@ -2429,6 +2435,7 @@ async function pintarAjustes(){
   $('#prof-list').innerHTML = S.prof.map(p=>`<div class="item" data-id="${p.id}"><div class="t" style="display:flex;gap:8px;align-items:center"><span style="width:14px;height:14px;border-radius:4px;background:${esc(p.color)};flex:none"></span><b>${esc(nombreProf(p))}</b></div><span>${perfil.rol==='admin'?`<label class="hint" style="display:inline-flex;gap:4px;align-items:center;margin-right:8px" title="Qué porcentaje de lo que cobra se lleva el profesional">se lleva <input data-pct="${p.id}" type="number" min="0" max="100" value="${p.porcentaje??''}" placeholder="100" style="width:64px;padding:4px 6px">%</label>`:''}${p.activo?'':'<span class="pill">inactivo</span> '}${perfil.rol==='profesional'?'':`<button class="link" data-a="tog">${p.activo?'Desactivar':'Activar'}</button>`}</span></div>`).join('') || `<p class="hint">Todavía no hay profesionales en ${esc(S.cfg.sede||'esta sede')}.</p>`;
   $('#usr-card').hidden = !admin;
   $('#imp-card').hidden = !admin;
+  $('#rx-card').hidden = !admin;
   if (admin){
     S.personal = await q(sb.from('personal').select('*').order('creado'));
     $('#usr-list').innerHTML = S.personal.map(u=>{ const yo=u.user_id===me.id;
@@ -2543,6 +2550,79 @@ async function iniciar(){
   setTimeout(()=>toast(msg, g!=='ok'), 800); LS.set('rn_tab','ajustes'); u.searchParams.delete('gcal'); u.searchParams.delete('msg'); history.replaceState(null,'',u.pathname+u.search); })();
 if (conn) conectar();
 iniciar();
+/* ---------- RADIOGRAFÍAS DE HANDYDENTIST ---------- */
+const RX={};
+function cargarScript(src){ return new Promise((ok,mal)=>{ const x=document.createElement('script'); x.src=src; x.onload=ok; x.onerror=()=>mal(new Error('No se pudo cargar '+src)); document.head.appendChild(x); }); }
+async function sqlJs(){ if(window.__SQL) return window.__SQL; const B='https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/'; if(!window.initSqlJs) await cargarScript(B+'sql-wasm.js'); return window.__SQL=await window.initSqlJs({ locateFile:f=>B+f }); }
+const hdFecha = t => { if(!t) return null; const d=new Date(String(t).replace(' ','T')+'-03:00'); return isNaN(d)?null:d; };
+$('#rx-dir').onchange = async e=>{
+  const files=[...e.target.files]; const box=$('#rx-prev'); if(!files.length) return;
+  box.innerHTML='<p class="hint">Leyendo HandyDentist…</p>';
+  try{
+    const rel=f=>(f.webkitRelativePath||f.name).replace(/\\/g,'/');
+    const db=files.find(f=>/(^|\/)Data\/HData\.db$/i.test(rel(f)));
+    if(!db) throw new Error('No encuentro Data/HData.db en esa carpeta. Elegí la carpeta HandyDentist completa (D:\\HandyDentist).');
+    const SQL=await sqlJs(); const base=new SQL.Database(new Uint8Array(await db.arrayBuffer()));
+    const filas=(q)=>{ const r=base.exec(q); if(!r.length) return []; const {columns,values}=r[0]; return values.map(v=>Object.fromEntries(columns.map((c,i)=>[c,v[i]]))); };
+    const pacs=filas("select PatientID,FirstName,LastName,PatientNo,PComments from Patient where coalesce(PDeleted,0)=0");
+    const estudios=filas("select StudyID,PatientID,StudyDate,SDescription,SComments from Study where coalesce(SDeleted,0)=0");
+    const imgs=filas("select ImageID,StudyID,PatientID,ImageDate,IComments from Image where coalesce(IDeleted,0)=0 order by ImageID");
+    const porNombre=new Map(); files.forEach(f=>{ const r=rel(f); if(/\/Images\//i.test('/'+r)) porNombre.set(f.name.toLowerCase(), f); });
+    const archivoDe=i=>{ const k=`${i.PatientID}-${i.StudyID}-${i.ImageID}.`; for(const ext of ['jpg','jpeg','png','bmp','tif','tiff','dcm']){ const f=porNombre.get(k+ext); if(f) return f; } return null; };
+    const ps=await todas('pacientes','id,nombre,apellido,dni');
+    const mapa=new Map(); ps.forEach(p=>{ mapa.set(claveNom(p.nombre+' '+p.apellido),p.id); });
+    const pid={}, sinPac=[];
+    pacs.forEach(p=>{ const id=mapa.get(claveNom((p.FirstName||'')+' '+(p.LastName||''))) || mapa.get(claveNom((p.LastName||'')+' '+(p.FirstName||''))); if(id) pid[p.PatientID]=id; });
+    const conImg=new Set(imgs.map(i=>i.PatientID));
+    pacs.forEach(p=>{ if(conImg.has(p.PatientID) && !pid[p.PatientID]) sinPac.push(p); });
+    const faltan=imgs.filter(i=>!archivoDe(i)).length;
+    Object.assign(RX,{ pacs, estudios, imgs, archivoDe, pid, sinPac });
+    const nOk=imgs.filter(i=>pid[i.PatientID]).length;
+    box.innerHTML=`<div class="card" style="background:var(--soft);display:flex;flex-direction:column;gap:8px">
+      <div><b>${imgs.length}</b> radiografías de <b>${conImg.size}</b> pacientes en HandyDentist.</div>
+      <div>${nOk} radiografías son de pacientes que ya están en la app.${faltan?` <span class="hint">(${faltan} figuran en HandyDentist pero no encuentro el archivo)</span>`:''}</div>
+      ${sinPac.length?`<details><summary>${sinPac.length} pacientes de HandyDentist no los encuentro en la app (${imgs.filter(i=>!pid[i.PatientID]).length} radiografías)</summary><div class="hint" style="margin-top:6px">${sinPac.map(p=>esc(((p.LastName||'')+' '+(p.FirstName||'')).trim())).join(' · ')}</div></details>
+      <label class="chk"><input type="checkbox" id="rx-crear"> Crear esos pacientes en la app y pasarles sus radiografías</label>`:''}
+      <button class="btn" id="rx-go">Pasar radiografías</button><div id="rx-log" class="hint"></div></div>`;
+    $('#rx-go').onclick=()=>importarRx().catch(err=>{ $('#rx-log').innerHTML=`<span style="color:var(--bad)">${esc(errMsg(err))}</span>`; $('#rx-go').disabled=false; });
+  }catch(err){ box.innerHTML=`<p class="hint" style="color:var(--bad)">${esc(err.message||errMsg(err))}</p>`; }
+};
+async function importarRx(){
+  const b=$('#rx-go'), log=$('#rx-log'), say=t=>log.textContent=t; b.disabled=true; const res={ok:0,ya:0,err:0,sinArch:0,evo:0,nuevos:0};
+  if($('#rx-crear') && $('#rx-crear').checked){
+    for(const p of RX.sinPac){ say('Creando paciente '+(p.LastName||'')+'…'); const nid=crypto.randomUUID();
+      await q(sb.from('pacientes').insert({ id:nid, sede_id:sedeId, nombre:p.FirstName||'(sin nombre)', apellido:p.LastName||'', notas:'Creado desde HandyDentist'+(p.PComments?'\n'+p.PComments:'') })); RX.pid[p.PatientID]=nid; res.nuevos++; }
+  }
+  say('Revisando las que ya están…');
+  const ex=await todas('archivos','nota', qq=>qq.like('nota','handy:%')); const ya=new Set(ex.map(x=>x.nota));
+  const exE=await todas('evoluciones','datos', qq=>qq.eq('datos->>origen','handy')); const yaE=new Set(exE.map(x=>String(x.datos&&x.datos.study_id)));
+  const lista=RX.imgs.filter(i=>RX.pid[i.PatientID]); const porEst={};
+  let k=0;
+  const trabajar=async()=>{ while(k<lista.length){ const i=lista[k++]; const marca='handy:'+i.ImageID; const pac=RX.pid[i.PatientID];
+    (porEst[i.StudyID]=porEst[i.StudyID]||{pac,n:0}).n++;
+    if(ya.has(marca)){ res.ya++; continue; }
+    const f=RX.archivoDe(i); if(!f){ res.sinArch++; continue; }
+    try{
+      const ext=extDe(f.name)||'jpg', d=hdFecha(i.ImageDate)||new Date();
+      const nombre=`RX ${d.toLocaleDateString('es-AR')} (${i.ImageID}).${ext}`;
+      const ruta=`${sedeId}/${pac}/handy-${i.PatientID}-${i.StudyID}-${i.ImageID}.${ext}`;
+      const mime=({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',bmp:'image/bmp',tif:'image/tiff',tiff:'image/tiff'}[ext])||'application/octet-stream';
+      const { error } = await sb.storage.from('pacientes').upload(ruta, f, { contentType:mime, upsert:true }); if(error) throw error;
+      await q(sb.from('archivos').insert({ sede_id:sedeId, paciente_id:pac, tipo:'rx', nombre, ruta, tamano:f.size, mime, nota:marca, creado:d.toISOString() }));
+      ya.add(marca); res.ok++;
+    }catch(err){ res.err++; }
+    say(`Subiendo radiografías… ${res.ok+res.ya+res.err+res.sinArch} de ${lista.length}`);
+  } };
+  await Promise.all([trabajar(),trabajar(),trabajar()]);
+  say('Anotando en las historias clínicas…');
+  for(const st of RX.estudios){ const e=porEst[st.StudyID]; if(!e||yaE.has(String(st.StudyID))) continue;
+    const d=hdFecha(st.StudyDate)||new Date(); const fecha=new Date(d.getTime()-3*3600e3).toISOString().slice(0,10);
+    const texto=`Radiografías (HandyDentist): ${e.n} ${e.n===1?'imagen':'imágenes'}. Están en Archivos de la ficha.`+(st.SComments?'\n'+st.SComments:'');
+    try{ await q(sb.from('evoluciones').insert({ sede_id:sedeId, paciente_id:e.pac, profesional_id:null, fecha, tipo:'consulta', texto, datos:{ origen:'handy', study_id:st.StudyID } })); res.evo++; }catch(_){ }
+  }
+  log.innerHTML=`<b style="color:var(--ok)">Listo.</b> ${res.ok} radiografías nuevas${res.ya?`, ${res.ya} ya estaban`:''}${res.nuevos?`, ${res.nuevos} pacientes creados`:''}. ${res.evo} estudios anotados en la historia clínica.${res.sinArch?` ${res.sinArch} sin archivo en la carpeta.`:''}${res.err?` <span style="color:var(--bad)">${res.err} no se pudieron subir: volvé a tocar el botón para reintentarlas.</span>`:''}`;
+  b.disabled=false; toast('Radiografías pasadas.');
+}
 /* ---------- IMPORTAR DESDE BENTY ---------- */
 const IMP = { d:null };
 const normTxt = t => String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();
