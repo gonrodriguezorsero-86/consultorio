@@ -65,6 +65,8 @@ main{padding:12px 16px calc(40px + env(safe-area-inset-bottom,0px));margin:0 aut
 .gh{display:grid;position:sticky;top:0;background:#fff;z-index:3;border-bottom:1px solid var(--line)}
 .gh div{padding:8px 6px;text-align:center;font-size:12px;color:var(--mut)}
 .gh div b{display:block;font:600 17px var(--head);color:var(--ink)}
+.gh .sl-h{padding:3px 4px;font-size:11px;font-weight:600;color:var(--ink);background:var(--soft);border-top:1px solid var(--line);border-left:1px dashed var(--line)}.gh .sl-h.first{border-left:1px solid var(--line)}
+.dcol.sl{border-left:1px dashed var(--line)}
 .gh div.today b{background:var(--acc);border-radius:7px;width:fit-content;margin:0 auto;padding:0 7px}
 .gb{display:grid;position:relative}
 .hcol div{height:var(--slot);font-size:11px;color:var(--mut);text-align:right;padding:0 6px;transform:translateY(-7px)}
@@ -990,15 +992,18 @@ async function pintarAgenda(){
   enRango.forEach(t=>{ const a=new Date(t.inicio), b=new Date(t.fin); ini=Math.min(ini, a.getHours()*60+a.getMinutes()); fin=Math.max(fin, b.getHours()*60+b.getMinutes()); });
   ini=Math.floor(ini/60)*60; fin=Math.ceil(fin/30)*30;
   const SLOTPX = Math.round((slot===30?44:30)*aZoom), pxMin=SLOTPX/slot;
-  const cols = `56px repeat(${dias.length}, minmax(${aModo==='dia'?240:Math.round(110*Math.min(aZoom,1.6))}px,1fr))`;
-  let h = `<div class="gh" style="grid-template-columns:${cols}"><div></div>`+dias.map(d=>`<div class="${ymd(d)===ymd(hoy)?'today':''}">${DIAS3[d.getDay()]}<b>${d.getDate()}</b></div>`).join('')+`</div>`;
+  const SILL = ['Madera','Granito'].concat(enRango.some(t=>!t.sillon || !['Madera','Granito'].includes(t.sillon)) ? [''] : []);
+  const nL = SILL.length, anchoL = aModo==='dia' ? 200 : Math.round(80*Math.min(aZoom,1.6));
+  const cols = `56px repeat(${dias.length*nL}, minmax(${anchoL}px,1fr))`;
+  let h = `<div class="gh" style="grid-template-columns:${cols}"><div style="grid-row:span 2"></div>`+dias.map(d=>`<div class="${ymd(d)===ymd(hoy)?'today':''}" style="grid-column:span ${nL}">${DIAS3[d.getDay()]}<b>${d.getDate()}</b></div>`).join('')
+    + dias.map((d,i)=>SILL.map((x,j)=>`<div class="sl-h${j===0?' first':''}">${x||'Sin sillón'}</div>`).join('')).join('') + `</div>`;
   h += `<div class="gb" style="grid-template-columns:${cols};--slot:${SLOTPX}px"><div class="hcol">`;
   for(let m=ini;m<fin;m+=slot) h+=`<div>${m%60===0?pad(Math.floor(m/60))+':00':''}</div>`;
   h += `</div>`;
   const dIni=toMin(S.cfg.hora_desde), dFin=toMin(S.cfg.hora_hasta);
-  dias.forEach(d=>{
+  dias.forEach(d=>{ SILL.forEach((silla,jL)=>{
     const laborable=(S.cfg.dias||[]).includes(d.getDay());
-    h+=`<div class="dcol" data-d="${ymd(d)}">`;
+    h+=`<div class="dcol${jL===0?'':' sl'}" data-d="${ymd(d)}" data-sillon="${esc(silla)}">`;
     for(let m=ini;m<fin;m+=slot){ const off=!laborable||m<dIni||m>=dFin; h+=`<div class="s${off?' off':''}" data-m="${m}"></div>`; }
     const d0=startDay(d), d1=addDays(d0,1);
     (S.fam||[]).filter(f=>new Date(f.inicio)<d1 && new Date(f.fin)>d0).forEach(f=>{
@@ -1008,7 +1013,8 @@ async function pintarAgenda(){
       const pr=profById(f.profesional_id);
       h+=`<div class="ev fam" data-fam="${esc(f.titulo)}" style="top:${(am-ini)*pxMin}px;height:${Math.max(18,(bm-am)*pxMin-2)}px"><b>${esc(f.titulo)}</b>${f.todo_el_dia?'Todo el día':hm(new Date(f.inicio))+'–'+hm(new Date(f.fin))}${!aProf&&S.prof.length>1&&pr?' · '+esc(pr.nombre):''}</div>`;
     });
-    const delDia=enRango.filter(t=>ymd(new Date(t.inicio))===ymd(d)).sort((x,y)=>new Date(x.inicio)-new Date(y.inicio));
+    const enCarril = t => silla ? t.sillon===silla : (!t.sillon || !['Madera','Granito'].includes(t.sillon));
+    const delDia=enRango.filter(t=>ymd(new Date(t.inicio))===ymd(d) && enCarril(t)).sort((x,y)=>new Date(x.inicio)-new Date(y.inicio));
     // turnos que se pisan (dos sillones): se muestran uno al lado del otro
     const carril=new Map(); let grupo=[], finG=0;
     const cerrar=()=>{ const n=Math.max(...grupo.map(g=>carril.get(g).c))+1; grupo.forEach(g=>carril.get(g).n=n); grupo=[]; };
@@ -1020,11 +1026,11 @@ async function pintarAgenda(){
       const a=new Date(t.inicio), b=new Date(t.fin); const top=(a.getHours()*60+a.getMinutes()-ini)*pxMin, alto=Math.max(18,(b-a)/60000*pxMin-2);
       const p=S.pacientes.get(t.paciente_id), pr=profById(t.profesional_id); const k=carril.get(t);
       const lado = k.n>1 ? `left:calc(${k.c*100/k.n}% + 2px);right:auto;width:calc(${100/k.n}% - 4px);` : '';
-      h+=`<div class="ev ${t.estado}" data-id="${t.id}" style="top:${top}px;height:${alto}px;${lado}--c:${esc(pr?pr.color:'#F5C400')}"><b>${labBadge(t)}${hm(a)} ${esc(nombrePac(p))}</b>${t.sillon?'<span class="sill">'+esc(t.sillon)+'</span> ':''}${esc(t.motivo||'')}${!aProf&&S.prof.length>1&&pr?' · '+esc(pr.nombre):''}</div>`;
+      h+=`<div class="ev ${t.estado}" data-id="${t.id}" style="top:${top}px;height:${alto}px;${lado}--c:${esc(pr?pr.color:'#F5C400')}"><b>${labBadge(t)}${hm(a)} ${esc(nombrePac(p))}</b>${esc(t.motivo||'')}${!aProf&&S.prof.length>1&&pr?' · '+esc(pr.nombre):''}</div>`;
     });
     if (ymd(d)===ymd(new Date())){ const n=new Date(); const mm=n.getHours()*60+n.getMinutes(); if(mm>=ini&&mm<=fin) h+=`<div class="nowline" style="top:${(mm-ini)*pxMin}px"></div>`; }
     h+=`</div>`;
-  });
+  }); });
   h+=`</div>`;
   $('#a-grid').innerHTML=h;
   pintarLateral(tur, hoy, manana);
@@ -1032,8 +1038,8 @@ async function pintarAgenda(){
 $('#a-grid').addEventListener('click', e=>{
   const ev=e.target.closest('.ev'); if (ev){ if (ev.classList.contains('fam')){ toast('Fecha familiar: '+ev.dataset.fam); return; } const t=S.turnos.find(x=>x.id===ev.dataset.id); if(t) abrirTurno(t); return; }
   const s=e.target.closest('.s'); if (!s||s.classList.contains('off')) return;
-  const d=s.parentElement.dataset.d, m=+s.dataset.m;
-  abrirTurno(null, { fecha:d, hora:pad(Math.floor(m/60))+':'+pad(m%60) });
+  const d=s.parentElement.dataset.d, m=+s.dataset.m, sil=s.parentElement.dataset.sillon||'';
+  abrirTurno(null, { fecha:d, hora:pad(Math.floor(m/60))+':'+pad(m%60), sillon:sil });
 });
 function pintarLateral(tur, hoy, manana){
   // recordatorios: próximo día laborable con turnos
