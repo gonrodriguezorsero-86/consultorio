@@ -80,7 +80,8 @@ main{padding:12px 16px calc(40px + env(safe-area-inset-bottom,0px));margin:0 aut
 .lbw.falta,.lbw.revisar{background:var(--bad);color:#fff}.lbw.ok{background:var(--ok);color:#fff}
 .labnote{border-radius:9px;padding:8px 10px;font-size:13px;margin:0}
 .labnote.falta,.labnote.revisar{background:#fbe9e7;color:#8a2a1c}.labnote.ok{background:#e9f6ef;color:#1f6b45}
-.ev.confirmado{background:#e9f6ef}.ev.atendido{background:#eef0f3;color:#555}.ev.ausente{background:#fbe9e7}.ev.cancelado{opacity:.45;text-decoration:line-through}
+.ev.reservado{background:#e3eefe;border-left-color:#066eef}.ev.esperando{background:#fffbb0;border-left-color:#d4cc00}.ev.confirmado{background:#dff5d9;border-left-color:#2ec712}.ev.atendido{background:#eef0f3;color:#555}.ev.ausente{background:#fbe9e7;border-left-color:#d32f2f}.ev.cancelado{opacity:.45;text-decoration:line-through}
+.est-ley{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--mut)}.est-ley i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 .ev.fam{background:repeating-linear-gradient(45deg,#f1f1ee,#f1f1ee 6px,#e8e8e3 6px,#e8e8e3 12px);border-left-color:#8a8a85;color:#555;z-index:1;box-shadow:none}
 .ev:not(.fam){z-index:2}
 .nowline{position:absolute;left:0;right:0;border-top:2px solid var(--bad);z-index:2;pointer-events:none}
@@ -299,6 +300,7 @@ body.has-full{overflow:hidden}
         <button class="btn ghost desk-only" id="a-panel" style="padding:8px 12px">Ocultar panel</button>
       </div>
       <div class="aglay">
+        <div class="est-ley" style="margin:0 0 6px"><span><i style="background:#066eef"></i>Creado</span><span><i style="background:#d4cc00"></i>Esperando confirmación</span><span><i style="background:#2ec712"></i>Confirmado</span><span><i style="background:#9aa0a6"></i>Atendido</span><span><i style="background:#d32f2f"></i>Ausente</span></div>
         <div class="grid" id="a-grid"></div>
         <aside class="side">
           <div class="card" id="pend-side"><h3>Pendientes</h3><div id="ps-list" style="margin-top:6px"></div></div>
@@ -516,7 +518,7 @@ body.has-full{overflow:hidden}
   <label>Sillón<select id="t-sillon"><option value="">Sin asignar</option><option>Madera</option><option>Granito</option></select></label>
   <label>Motivo<input id="t-motivo" list="dl-motivos" autocomplete="off"></label>
   <label>Estado<select id="t-estado">
-    <option value="reservado">Reservado</option><option value="confirmado">Confirmado</option><option value="atendido">Atendido</option><option value="ausente">Ausente</option><option value="cancelado">Cancelado</option>
+    <option value="reservado">Creado</option><option value="esperando">Esperando confirmación</option><option value="confirmado">Confirmado</option><option value="atendido">Atendido</option><option value="ausente">Ausente</option><option value="cancelado">Cancelado</option>
   </select></label>
   <label>Notas<textarea id="t-notas" rows="2"></textarea></label>
   <p class="labnote" id="t-lab" hidden></p>
@@ -1036,7 +1038,7 @@ $('#a-grid').addEventListener('click', e=>{
 function pintarLateral(tur, hoy, manana){
   // recordatorios: próximo día laborable con turnos
   let dia = manana; for(let i=0;i<7;i++){ if(tur.some(t=>ymd(new Date(t.inicio))===ymd(dia))) break; dia=addDays(dia,1); }
-  const rec = tur.filter(t=>ymd(new Date(t.inicio))===ymd(dia) && ['reservado','confirmado'].includes(t.estado));
+  const rec = tur.filter(t=>ymd(new Date(t.inicio))===ymd(dia) && ['reservado','esperando','confirmado'].includes(t.estado));
   $('#r-ttl').textContent = 'Recordatorios para '+(ymd(dia)===ymd(manana)?'mañana':DIAS[dia.getDay()]+' '+dia.getDate());
   $('#r-list').innerHTML = rec.length ? rec.map(t=>{ const p=S.pacientes.get(t.paciente_id);
     const lr = labParaTurno(t);
@@ -1056,7 +1058,7 @@ $('#r-list').addEventListener('click', async e=>{
   if (lr && lr.nivel!=='ok' && e.target.dataset.c!=='1'){ e.target.dataset.c='1'; e.target.textContent='Enviar igual'; toast(lr.txt, true); return; }
   const p=S.pacientes.get(t.paciente_id);
   if (!abrirWa(p, rellenar(S.tpl.recordatorio, p, t))) return;
-  try{ await q(sb.from('turnos').update({ recordatorio_enviado:new Date().toISOString() }).eq('id', t.id)); t.recordatorio_enviado=new Date().toISOString(); pintarLateral(S.turnos, startDay(new Date()), addDays(startDay(new Date()),1)); }catch(err){}
+  try{ const up={ recordatorio_enviado:new Date().toISOString() }; if(t.estado==='reservado') up.estado='esperando'; await q(sb.from('turnos').update(up).eq('id', t.id)); Object.assign(t, up); famCache.t=0; if(vista==='agenda') pintarAgenda().catch(()=>{}); pintarLateral(S.turnos, startDay(new Date()), addDays(startDay(new Date()),1)); }catch(err){}
 });
 let cumplesCache=null;
 async function pintarCumples(){
@@ -1165,7 +1167,7 @@ async function cargarReprog(){
   const desde = addDays(startDay(new Date()), -30).toISOString(), ahora = new Date().toISOString();
   const [malos, futuros, vistos] = await Promise.all([
     q(sb.from('turnos').select('id,paciente_id,profesional_id,inicio,motivo,estado').eq('sede_id', sedeId).in('estado',['ausente','cancelado']).gte('inicio', desde).not('paciente_id','is',null).order('inicio',{ascending:false})),
-    q(sb.from('turnos').select('paciente_id').eq('sede_id', sedeId).gte('inicio', ahora).in('estado',['reservado','confirmado'])),
+    q(sb.from('turnos').select('paciente_id').eq('sede_id', sedeId).gte('inicio', ahora).in('estado',['reservado','esperando','confirmado'])),
     q(sb.from('tareas').select('turno_id').eq('sede_id', sedeId).not('turno_id','is',null))
   ]);
   const conFuturo = new Set(futuros.map(t=>t.paciente_id)), visto = new Set(vistos.map(t=>t.turno_id)), yaPac = new Set();
@@ -1216,7 +1218,7 @@ async function pintarPend(){
   if (!hechas){
     S.labTar = l.filter(t=>t.tipo==='lab');
     try{
-      const prox = await q(sb.from('turnos').select('*').eq('sede_id', sedeId).gte('inicio', new Date().toISOString()).lt('inicio', addDays(startDay(new Date()),15).toISOString()).in('estado',['reservado','confirmado']).order('inicio'));
+      const prox = await q(sb.from('turnos').select('*').eq('sede_id', sedeId).gte('inicio', new Date().toISOString()).lt('inicio', addDays(startDay(new Date()),15).toISOString()).in('estado',['reservado','esperando','confirmado']).order('inicio'));
       const malos = prox.map(t=>({t, r:labParaTurno(t)})).filter(x=>x.r && x.r.nivel!=='ok');
       avisos = malos.map(({t,r})=>{ const p=S.pacientes.get(t.paciente_id), d=new Date(t.inicio);
         return `<div class="item" data-turno-lab="${t.id}"><div class="t"><b><span class="lbw ${r.nivel}">LAB ?</span>${esc(nombrePac(p))} · ${DIAS3[d.getDay()]} ${d.getDate()}/${d.getMonth()+1} ${hm(d)}</b><span>${esc(t.motivo||'')} · ${r.nivel==='falta'?'el trabajo todavía no llegó':'no hay pedido cargado: revisá que esté'}${t.estado==='confirmado'?' · ya está confirmado':''}</span></div><div class="acts"><button class="btn ghost" data-a="verturno" style="padding:6px 10px">Ver turno</button></div></div>`; }).join('');
@@ -2047,7 +2049,7 @@ async function pintarTrat(){
   const [planes, pagos, turnos, espera] = await Promise.all([
     q(sb.from('planes').select('*').eq('sede_id', sedeId).or(`estado.in.(borrador,presentado,aceptado,en_curso),actualizado.gte.${desde365}`).order('creado',{ascending:false})),
     q(sb.from('pagos').select('paciente_id,monto').eq('sede_id', sedeId)),
-    q(sb.from('turnos').select('paciente_id,inicio').eq('sede_id', sedeId).gte('inicio', new Date().toISOString()).in('estado',['reservado','confirmado']).order('inicio')),
+    q(sb.from('turnos').select('paciente_id,inicio').eq('sede_id', sedeId).gte('inicio', new Date().toISOString()).in('estado',['reservado','esperando','confirmado']).order('inicio')),
     q(sb.from('tareas').select('paciente_id').eq('sede_id', sedeId).eq('tipo','turno').eq('hecho', false))
   ]);
   S.trPlanes = planes;

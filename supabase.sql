@@ -601,3 +601,7 @@ alter table public.turnos drop constraint if exists turnos_sin_superposicion;
 alter table public.turnos add constraint turnos_sin_superposicion
   exclude using gist (profesional_id with =, sillon with =, tstzrange(inicio, fin) with &&)
   where (estado <> 'cancelado' and profesional_id is not null);
+
+-- Etapa 6 · Estado "esperando confirmación" (como en Benty: creado → esperando → confirmado)
+alter table public.turnos drop constraint if exists turnos_estado_check;
+alter table public.turnos add constraint turnos_estado_check check (estado in ('reservado','esperando','confirmado','atendido','ausente','cancelado'));
