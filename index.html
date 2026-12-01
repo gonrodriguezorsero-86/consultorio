@@ -73,6 +73,12 @@ main{padding:12px 16px calc(40px + env(safe-area-inset-bottom,0px));margin:0 aut
 .hcol div{height:var(--slot);font-size:11px;color:var(--mut);text-align:right;padding:0 6px;transform:translateY(-7px)}
 .hcol div:first-child{transform:none}
 .dcol{position:relative;border-left:1px solid var(--line)}
+.gh div.fer{background:#fde8e8;color:#b3261e}.gh div.fer b{color:#b3261e}.gh div.fer-nl{background:#fff4d6;color:#8a5a00}.gh div.fer-nl b{color:#8a5a00}
+.gh .fer-n{display:block;font-size:10px;font-weight:700;line-height:1.15;margin-top:2px;white-space:normal}
+.dcol.feriado{background:repeating-linear-gradient(135deg,rgba(229,57,53,.07) 0 8px,transparent 8px 16px)}
+.fer-prox{background:#fde8e8;color:#b3261e;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px}
+.fer-aviso{background:#fde8e8;color:#b3261e;padding:8px 10px;border-radius:8px}
+
 .dcol .s{height:var(--slot);border-top:1px solid #f1f0ea;cursor:pointer}
 @media(hover:hover){.dcol .s:hover{background:var(--soft)}}
 .dcol .s.off{background:repeating-linear-gradient(45deg,#fafaf7,#fafaf7 4px,#f3f2ec 4px,#f3f2ec 8px);cursor:default}
@@ -297,6 +303,7 @@ body.has-full{overflow:hidden}
       <div class="agbar">
         <div class="seg"><button id="a-prev" aria-label="Anterior">‹</button><button id="a-hoy">Hoy</button><button id="a-next" aria-label="Siguiente">›</button></div>
         <span class="ttl" id="a-ttl"></span>
+        <span class="fer-prox" id="a-fer" hidden></span>
         <span style="flex:1"></span>
         <select id="a-prof" style="width:auto;min-width:160px"></select>
         <div class="seg" title="Tamaño de la grilla"><button id="a-zm" aria-label="Achicar">−</button><button id="a-zp" aria-label="Agrandar">+</button></div>
@@ -527,6 +534,7 @@ body.has-full{overflow:hidden}
   </select></label>
   <label>Notas<textarea id="t-notas" rows="2"></textarea></label>
   <p class="labnote" id="t-lab" hidden></p>
+  <p class="hint fer-aviso" id="t-fer" hidden></p>
   <p class="hint" id="t-info"></p>
   <div class="dacts">
     <span class="l"><button type="button" class="btn wa" id="t-wa">WhatsApp</button><button type="button" class="btn danger" id="t-del">Borrar</button></span>
@@ -972,6 +980,26 @@ $('#t-motivo').addEventListener('input', pintarLabTurno);
 $('#t-estado').addEventListener('change', ()=>{ pintarLabTurno(); const r=labParaTurno({ paciente_id: tPac&&tPac.id, motivo: $('#t-motivo').value, estado: $('#t-estado').value }); if (r && r.nivel!=='ok' && $('#t-estado').value==='confirmado') toast('Ojo: antes de confirmar, revisá que el trabajo esté.', true); });
 $('#t-lab').addEventListener('click', e=>{ if (e.target.id!=='t-lab-new' || !tPac) return; const p=tPac; $('#d-turno').close(); abrirTarea(null,'lab').then(()=>{ selTaPac(p); $('#f-tarea').titulo.value=($('#t-motivo').value||'').replace(RX_LAB,'').replace(/^\s*(de|del|la|el)\s+/i,'').trim(); }); });
 
+
+/* ---------- FERIADOS (Argentina) ---------- tipo: f = feriado nacional, nl = día no laborable, p = feriado provincia de Bs. As. */
+const FERIADOS = {
+  '2026-01-01':['Año Nuevo','f'],'2026-02-16':['Carnaval','f'],'2026-02-17':['Carnaval','f'],
+  '2026-03-23':['Día no laborable (turístico)','nl'],'2026-03-24':['Día de la Memoria','f'],
+  '2026-04-02':['Malvinas · Jueves Santo','f'],'2026-04-03':['Viernes Santo','f'],'2026-05-01':['Día del Trabajador','f'],
+  '2026-05-25':['Revolución de Mayo','f'],'2026-06-15':['Paso a la Inmortalidad de Güemes','f'],'2026-06-20':['Día de la Bandera','f'],
+  '2026-07-09':['Día de la Independencia','f'],'2026-07-10':['Día no laborable (turístico)','nl'],'2026-08-17':['Paso a la Inmortalidad de San Martín','f'],
+  '2026-10-12':['Día de la Diversidad Cultural','f'],'2026-11-09':['Feriado por la visita del Papa','f'],'2026-11-11':['Feriado en Prov. de Bs. As. (visita del Papa)','p'],
+  '2026-11-23':['Día de la Soberanía Nacional','f'],'2026-12-07':['Día no laborable (turístico)','nl'],'2026-12-08':['Inmaculada Concepción','f'],'2026-12-25':['Navidad','f'],
+  '2027-01-01':['Año Nuevo','f'],'2027-02-08':['Carnaval','f'],'2027-02-09':['Carnaval','f'],'2027-03-24':['Día de la Memoria','f'],
+  '2027-03-25':['Jueves Santo (no laborable)','nl'],'2027-03-26':['Viernes Santo','f'],'2027-04-02':['Día de Malvinas','f'],'2027-05-01':['Día del Trabajador','f'],
+  '2027-05-25':['Revolución de Mayo','f'],'2027-06-20':['Día de la Bandera','f'],'2027-06-21':['Paso a la Inmortalidad de Güemes (a confirmar)','f'],
+  '2027-07-09':['Día de la Independencia','f'],'2027-08-16':['Paso a la Inmortalidad de San Martín (a confirmar)','f'],'2027-10-11':['Día de la Diversidad Cultural (a confirmar)','f'],
+  '2027-11-20':['Día de la Soberanía Nacional (puede moverse)','f'],'2027-12-08':['Inmaculada Concepción','f'],'2027-12-25':['Navidad','f'],
+};
+const feriado = d => FERIADOS[typeof d==='string'?d:ymd(d)] || null;
+const ferTxt = f => (f[1]==='nl'?'No laborable: ':f[1]==='p'?'Feriado provincial: ':'Feriado: ')+f[0];
+function proxFeriado(dias){ const h=startDay(new Date()); for(let i=0;i<=dias;i++){ const d=addDays(h,i), f=feriado(d); if(f) return {d,f,i}; } return null; }
+function pintarTFer(){ const v=$('#t-fecha').value, f=v&&feriado(v); const el=$('#t-fer'); el.hidden=!f; if(f) el.innerHTML='<b>⚠ '+esc(ferTxt(f))+'</b> — revisá si se atiende ese día.'; }
 async function pintarAgenda(){
   $$('.agbar [data-m]').forEach(b=>b.classList.toggle('on', b.dataset.m===aModo));
   const [desde,hasta]=rango();
@@ -988,6 +1016,8 @@ async function pintarAgenda(){
   // título
   if (aModo==='dia') $('#a-ttl').textContent = DIAS[aFecha.getDay()].replace(/^./,c=>c.toUpperCase())+' '+aFecha.getDate()+' de '+MESES[aFecha.getMonth()];
   else { const f=addDays(hasta,-1); $('#a-ttl').textContent = desde.getDate()+(desde.getMonth()!==f.getMonth()?' de '+MESES[desde.getMonth()]:'')+' al '+f.getDate()+' de '+MESES[f.getMonth()]+' '+f.getFullYear(); }
+  { const pf=proxFeriado(14), el=$('#a-fer'); el.hidden=!pf;
+    if(pf) el.textContent=(pf.i===0?'Hoy':pf.i===1?'Mañana':DIAS[pf.d.getDay()].replace(/^./,c=>c.toUpperCase())+' '+pf.d.getDate()+'/'+(pf.d.getMonth()+1))+' · '+ferTxt(pf.f); }
   // grilla
   let dias=[]; for(let d=new Date(desde); d<hasta; d=addDays(d,1)) dias.push(new Date(d));
   if (aModo==='semana') dias = dias.filter(d => (S.cfg.dias||[]).includes(d.getDay()) || enRango.some(t=>ymd(new Date(t.inicio))===ymd(d)));
@@ -1007,14 +1037,14 @@ async function pintarAgenda(){
   const SILL = [aSillon];
   const nL = 1;
   const cols = `56px repeat(${dias.length}, minmax(${aModo==='dia'?240:Math.round(110*Math.min(aZoom,1.6))}px,1fr))`;
-  let h = `<div class="gh" style="grid-template-columns:${cols}"><div></div>`+dias.map(d=>`<div class="${ymd(d)===ymd(hoy)?'today':''}">${DIAS3[d.getDay()]}<b>${d.getDate()}</b></div>`).join('')+`</div>`;
+  let h = `<div class="gh" style="grid-template-columns:${cols}"><div></div>`+dias.map(d=>{ const f=feriado(d); return `<div class="${ymd(d)===ymd(hoy)?'today':''}${f?' fer fer-'+f[1]:''}"${f?` title="${esc(ferTxt(f))}"`:''}>${DIAS3[d.getDay()]}<b>${d.getDate()}</b>${f?`<small class="fer-n">${esc(f[0])}</small>`:''}</div>`; }).join('')+`</div>`;
   h += `<div class="gb" style="grid-template-columns:${cols};--slot:${SLOTPX}px"><div class="hcol">`;
   for(let m=ini;m<fin;m+=slot) h+=`<div>${m%60===0?pad(Math.floor(m/60))+':00':''}</div>`;
   h += `</div>`;
   const dIni=toMin(S.cfg.hora_desde), dFin=toMin(S.cfg.hora_hasta);
   dias.forEach(d=>{ SILL.forEach((silla,jL)=>{
     const laborable=(S.cfg.dias||[]).includes(d.getDay());
-    h+=`<div class="dcol${jL===0?'':' sl'}" data-d="${ymd(d)}" data-sillon="${esc(silla)}">`;
+    h+=`<div class="dcol${jL===0?'':' sl'}${feriado(d)?' feriado':''}" data-d="${ymd(d)}" data-sillon="${esc(silla)}">`;
     for(let m=ini;m<fin;m+=slot){ const off=!laborable||m<dIni||m>=dFin; h+=`<div class="s${off?' off':''}" data-m="${m}"></div>`; }
     const d0=startDay(d), d1=addDays(d0,1);
     (S.fam||[]).filter(f=>new Date(f.inicio)<d1 && new Date(f.fin)>d0).forEach(f=>{
@@ -1114,6 +1144,7 @@ async function abrirTurno(t, pre){
   $('#t-save').dataset.ok=''; $('#t-save').dataset.lab=''; $('#t-save').dataset.st=''; $('#t-save').textContent='Guardar';
   $('#t-del').hidden=!t; $('#t-wa').hidden=!t; $('#t-del').dataset.c='';  $('#t-del').textContent='Borrar';
   $('#t-info').textContent = t&&t.recordatorio_enviado ? 'Recordatorio enviado el '+new Date(t.recordatorio_enviado).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})+'.' : '';
+  pintarTFer();
   selPac(t ? (S.pacientes.get(t.paciente_id)||null) : (pre.paciente||null)); $('#t-pac-q').value='';
   $('#t-pac-l').hidden=true;
   pintarLabTurno();
@@ -1140,6 +1171,7 @@ $('#t-pac-l').addEventListener('mousedown', async e=>{
   abrirPaciente(null, { nombre:partes.shift()||'', apellido:partes.join(' ') }, p=>{ selPac(p); $('#d-turno').showModal(); });
 });
 $('#t-pac-q').addEventListener('blur', ()=>setTimeout(()=>$('#t-pac-l').hidden=true,150));
+$('#t-fecha').addEventListener('change', pintarTFer);
 $('#t-cancel').onclick=()=>$('#d-turno').close();
 $('#t-wa').onclick=()=>{ if(!tEdit) return; abrirWa(tPac, rellenar(S.tpl.recordatorio, tPac, tEdit)); };
 $('#t-del').onclick=async ()=>{
