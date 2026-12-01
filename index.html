@@ -2764,7 +2764,9 @@ async function importarBenty(){
     }
 
     // corregir turnos ya importados: sillón y los que se habían marcado como cancelados por superponerse
-    for(const [sil,ids] of Object.entries(porSillon)) for(let i=0;i<ids.length;i+=150){ say(`Poniendo el sillón ${sil||'(sin)'}… ${i}/${ids.length}`); await q(sb.from('turnos').update({ sillon:sil }).in('id', ids.slice(i,i+150))); res.ts=(res.ts||0)+Math.min(150,ids.length-i); }
+    for(const [sil,ids] of Object.entries(porSillon)) for(let i=0;i<ids.length;i+=150){ say(`Poniendo el sillón ${sil||'(sin)'}… ${i}/${ids.length}`); const lote=ids.slice(i,i+150);
+      try{ await q(sb.from('turnos').update({ sillon:sil }).in('id', lote)); res.ts=(res.ts||0)+lote.length; }
+      catch(_){ for(const id of lote){ try{ await q(sb.from('turnos').update({ sillon:sil }).eq('id', id)); res.ts=(res.ts||0)+1; }catch(e2){ res.tc=(res.tc||0)+1; } } } }
     for(let i=0;i<arreglar.length;i++){ const a=arreglar[i]; say(`Corrigiendo turnos superpuestos… ${i}/${arreglar.length}`);
       try{ await q(sb.from('turnos').update({ estado:a.estado, sillon:a.sillon, notas:a.notas }).eq('id', a.id)); res.ta=(res.ta||0)+1; }
       catch(e){ try{ await q(sb.from('turnos').update({ estado:a.estado, sillon:'', notas:((a.notas||'').replace(/ ?·? ?En Benty se pisaba con otro turno del mismo profesional y sillón( \([^)]*\))?/g,'').trim()+((a.notas||'').replace(/ ?·? ?En Benty se pisaba[^·]*/g,'').trim()?' · ':'')+'En Benty se pisaba con otro turno del mismo profesional y sillón ('+(a.sillon||'?')+')').trim() }).eq('id', a.id)); }catch(_){} res.tb=(res.tb||0)+1; } }
@@ -2777,7 +2779,7 @@ async function importarBenty(){
       evs.push({ sede_id:sedeId, paciente_id:p, profesional_id:profMap[v.profesional_bid]||null, fecha:v.fecha, tipo:'consulta', texto:v.texto||'', datos:{ origen:'benty', benty_id:v.bid } }); }
     for(let i=0;i<evs.length;i+=200){ say(`Cargando historias clínicas… ${i}/${evs.length}`); await q(sb.from('evoluciones').insert(evs.slice(i,i+200))); res.en+=Math.min(200,evs.length-i); }
 
-    log.innerHTML=`<b style="color:var(--ok)">Listo.</b> Pacientes: ${res.pn} nuevos, ${res.pe} ya estaban. Turnos: ${res.tn} cargados${res.te?`, ${res.te} ya estaban`:''}${res.tf?`, ${res.tf} se pisaban en el mismo sillón y quedaron sin sillón asignado (con una nota)`:''}${res.tx?`, ${res.tx} no se pudieron cargar`:''}. Historias clínicas: ${res.en} entradas${res.ee?`, ${res.ee} ya estaban`:''}.${res.ts?` Sillón asignado a ${res.ts} turnos.`:''}${res.ta?` ${res.ta} turnos superpuestos corregidos a su estado real.`:''}${res.tb?` ${res.tb} se pisaban en el mismo sillón: quedaron con su estado real, sin sillón y con una nota.`:''}`;
+    log.innerHTML=`<b style="color:var(--ok)">Listo.</b> Pacientes: ${res.pn} nuevos, ${res.pe} ya estaban. Turnos: ${res.tn} cargados${res.te?`, ${res.te} ya estaban`:''}${res.tf?`, ${res.tf} se pisaban en el mismo sillón y quedaron sin sillón asignado (con una nota)`:''}${res.tx?`, ${res.tx} no se pudieron cargar`:''}. Historias clínicas: ${res.en} entradas${res.ee?`, ${res.ee} ya estaban`:''}.${res.ts?` Sillón asignado a ${res.ts} turnos.`:''}${res.tc?` ${res.tc} turnos no se pudieron cambiar de sillón porque chocan con otro.`:''}${res.ta?` ${res.ta} turnos superpuestos corregidos a su estado real.`:''}${res.tb?` ${res.tb} se pisaban en el mismo sillón: quedaron con su estado real, sin sillón y con una nota.`:''}`;
     toast('Importación terminada.'); S.pacientes.clear();
   }catch(err){ log.innerHTML=`<span style="color:var(--bad)">Se cortó: ${esc(errMsg(err))}. Lo que ya se cargó queda; podés volver a tocar Importar y sigue sin repetir.</span>`; b.disabled=false; }
   $('#imp-file').disabled=false;
