@@ -65,6 +65,7 @@ main{padding:12px 16px calc(40px + env(safe-area-inset-bottom,0px));margin:0 aut
 .gh{display:grid;position:sticky;top:0;background:#fff;z-index:3;border-bottom:1px solid var(--line)}
 .gh div{padding:8px 6px;text-align:center;font-size:12px;color:var(--mut)}
 .gh div b{display:block;font:600 17px var(--head);color:var(--ink)}
+.sill-sel button.on{background:#8a5a2b;color:#fff}.sill-sel button[data-s="Granito"].on{background:#5f6b75}
 .gh .sl-h{padding:3px 4px;font-size:11px;font-weight:600;color:var(--ink);background:var(--soft);border-top:1px solid var(--line);border-left:1px dashed var(--line)}.gh .sl-h.first{border-left:1px solid var(--line)}
 .dcol.sl{border-left:1px dashed var(--line)}
 .gh div.today b{background:var(--acc);border-radius:7px;width:fit-content;margin:0 auto;padding:0 7px}
@@ -298,6 +299,7 @@ body.has-full{overflow:hidden}
         <span style="flex:1"></span>
         <select id="a-prof" style="width:auto;min-width:160px"></select>
         <div class="seg" title="Tamaño de la grilla"><button id="a-zm" aria-label="Achicar">−</button><button id="a-zp" aria-label="Agrandar">+</button></div>
+        <div class="seg sill-sel" id="a-sill"><button data-s="Madera">Sillón Madera</button><button data-s="Granito">Sillón Granito</button><button data-s="" hidden>Sin sillón</button></div>
         <div class="seg"><button data-m="dia">Día</button><button data-m="semana">Semana</button></div>
         <button class="btn ghost desk-only" id="a-panel" style="padding:8px 12px">Ocultar panel</button>
       </div>
@@ -914,6 +916,8 @@ function abrirWa(pac, texto){
 /* ---------- AGENDA ---------- */
 let aFecha = startDay(new Date());
 let aModo = LS.get('rn_modo', innerWidth<760 ? 'dia' : 'semana');
+let aSillon = LS.get('rn_sillon', 'Madera');
+$('#a-sill').addEventListener('click', e=>{ const b=e.target.closest('[data-s]'); if(!b) return; aSillon=b.dataset.s; LS.set('rn_sillon', aSillon); pintarAgenda(); });
 let aZoom = LS.get('rn_zoom', 1.4), aPanel = LS.get('rn_panel', true);
 function aplicarPanel(){ $('.aglay').classList.toggle('sinpanel', !aPanel); $('#a-panel').textContent = aPanel ? 'Ocultar panel' : 'Mostrar panel'; }
 $('#a-panel').onclick=()=>{ aPanel=!aPanel; LS.set('rn_panel', aPanel); aplicarPanel(); };
@@ -992,11 +996,17 @@ async function pintarAgenda(){
   enRango.forEach(t=>{ const a=new Date(t.inicio), b=new Date(t.fin); ini=Math.min(ini, a.getHours()*60+a.getMinutes()); fin=Math.max(fin, b.getHours()*60+b.getMinutes()); });
   ini=Math.floor(ini/60)*60; fin=Math.ceil(fin/30)*30;
   const SLOTPX = Math.round((slot===30?44:30)*aZoom), pxMin=SLOTPX/slot;
-  const SILL = ['Madera','Granito'].concat(enRango.some(t=>!t.sillon || !['Madera','Granito'].includes(t.sillon)) ? [''] : []);
-  const nL = SILL.length, anchoL = aModo==='dia' ? 200 : Math.round(80*Math.min(aZoom,1.6));
-  const cols = `56px repeat(${dias.length*nL}, minmax(${anchoL}px,1fr))`;
-  let h = `<div class="gh" style="grid-template-columns:${cols}"><div style="grid-row:span 2"></div>`+dias.map(d=>`<div class="${ymd(d)===ymd(hoy)?'today':''}" style="grid-column:span ${nL}">${DIAS3[d.getDay()]}<b>${d.getDate()}</b></div>`).join('')
-    + dias.map((d,i)=>SILL.map((x,j)=>`<div class="sl-h${j===0?' first':''}">${x||'Sin sillón'}</div>`).join('')).join('') + `</div>`;
+  // una agenda por sillón: se elige arriba (como el "espacio de trabajo" de Benty)
+  const esSin = t => !t.sillon || !['Madera','Granito'].includes(t.sillon);
+  const nSin = enRango.filter(t=>esSin(t) && t.estado!=='cancelado').length;
+  if (aSillon==='' && !nSin) aSillon='Madera';
+  $$('#a-sill [data-s]').forEach(b=>{ const k=b.dataset.s; b.classList.toggle('on', k===aSillon);
+    if(k==='') { b.hidden=!nSin; b.textContent='Sin sillón ('+nSin+')'; }
+    else { const n=enRango.filter(t=>t.sillon===k && t.estado!=='cancelado').length; b.textContent='Sillón '+k+(n?' ('+n+')':''); } });
+  const SILL = [aSillon];
+  const nL = 1;
+  const cols = `56px repeat(${dias.length}, minmax(${aModo==='dia'?240:Math.round(110*Math.min(aZoom,1.6))}px,1fr))`;
+  let h = `<div class="gh" style="grid-template-columns:${cols}"><div></div>`+dias.map(d=>`<div class="${ymd(d)===ymd(hoy)?'today':''}">${DIAS3[d.getDay()]}<b>${d.getDate()}</b></div>`).join('')+`</div>`;
   h += `<div class="gb" style="grid-template-columns:${cols};--slot:${SLOTPX}px"><div class="hcol">`;
   for(let m=ini;m<fin;m+=slot) h+=`<div>${m%60===0?pad(Math.floor(m/60))+':00':''}</div>`;
   h += `</div>`;
