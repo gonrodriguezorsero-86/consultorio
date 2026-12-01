@@ -83,6 +83,7 @@ main{padding:12px 16px calc(40px + env(safe-area-inset-bottom,0px));margin:0 aut
 .lbw.falta,.lbw.revisar{background:var(--bad);color:#fff}.lbw.ok{background:var(--ok);color:#fff}
 .labnote{border-radius:9px;padding:8px 10px;font-size:13px;margin:0}
 .labnote.falta,.labnote.revisar{background:#fbe9e7;color:#8a2a1c}.labnote.ok{background:#e9f6ef;color:#1f6b45}
+.st-tag{display:inline-block;background:#111;color:#fff;font-size:10px;font-weight:800;padding:0 4px;border-radius:4px;margin-right:3px;text-decoration:none}
 .ev.reservado{background:#1f6fe5;color:#fff}.ev.esperando{background:#ffe600;color:#1a1a1a}.ev.confirmado{background:#22b14c;color:#fff}.ev.atendido{background:#8a8f98;color:#fff}.ev.ausente{background:#e53935;color:#fff}.ev.cancelado{background:#f1f1f1;color:#777;opacity:.7;text-decoration:line-through}.ev.reservado b,.ev.confirmado b,.ev.atendido b,.ev.ausente b{color:#fff}
 .est-ley{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--mut)}.est-ley i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 .ev.fam{background:repeating-linear-gradient(45deg,#f1f1ee,#f1f1ee 6px,#e8e8e3 6px,#e8e8e3 12px);border-left-color:#8a8a85;color:#555;z-index:1;box-shadow:none}
@@ -746,7 +747,7 @@ function toast(msg, err){ const t=$('#toast'); t.textContent=msg; t.className=er
 function show(id){ ['#v-setup','#v-login','#v-pend','#v-app'].forEach(s=>$(s).hidden = s!==id); }
 function errMsg(e){
   const m = (e && (e.message||e.error_description)) || String(e);
-  if (e && e.code==='23P01') return 'Ese profesional ya tiene un turno en ese horario.';
+  if (e && e.code==='23P01') return 'Ese profesional ya tiene un turno en ese horario y sillón. Volvé a tocar Guardar para darlo como sobreturno.';
   if (/Invalid login/i.test(m)) return 'Email o contraseña incorrectos.';
   if (/Email not confirmed/i.test(m)) return 'Falta confirmar el email: revisá tu correo y tocá el enlace.';
   if (/already registered/i.test(m)) return 'Ya existe una cuenta con ese email.';
@@ -1036,7 +1037,7 @@ async function pintarAgenda(){
       const a=new Date(t.inicio), b=new Date(t.fin); const top=(a.getHours()*60+a.getMinutes()-ini)*pxMin, alto=Math.max(18,(b-a)/60000*pxMin-2);
       const p=S.pacientes.get(t.paciente_id), pr=profById(t.profesional_id); const k=carril.get(t);
       const lado = k.n>1 ? `left:calc(${k.c*100/k.n}% + 2px);right:auto;width:calc(${100/k.n}% - 4px);` : '';
-      h+=`<div class="ev ${t.estado}" data-id="${t.id}" style="top:${top}px;height:${alto}px;${lado}--c:${esc(pr?pr.color:'#F5C400')}"><b>${labBadge(t)}${hm(a)} ${esc(nombrePac(p))}</b>${esc(t.motivo||'')}${!aProf&&S.prof.length>1&&pr?' · '+esc(pr.nombre):''}</div>`;
+      h+=`<div class="ev ${t.estado}" data-id="${t.id}" style="top:${top}px;height:${alto}px;${lado}--c:${esc(pr?pr.color:'#F5C400')}"><b>${t.sobreturno?'<span class="st-tag">ST</span>':''}${labBadge(t)}${hm(a)} ${esc(nombrePac(p))}</b>${esc(t.motivo||'')}${!aProf&&S.prof.length>1&&pr?' · '+esc(pr.nombre):''}</div>`;
     });
     if (ymd(d)===ymd(new Date())){ const n=new Date(); const mm=n.getHours()*60+n.getMinutes(); if(mm>=ini&&mm<=fin) h+=`<div class="nowline" style="top:${(mm-ini)*pxMin}px"></div>`; }
     h+=`</div>`;
@@ -1110,7 +1111,7 @@ async function abrirTurno(t, pre){
   $('#t-dur').value = t?Math.round((new Date(t.fin)-a)/60000):(+S.cfg.duracion||30);
   $('#t-prof').value = t?(t.profesional_id||''):(pre.prof||aProf||(S.prof.find(p=>p.activo)||{}).id||'');
   $('#t-motivo').value = t?t.motivo:(pre.motivo||''); $('#t-estado').value=t?t.estado:'reservado'; $('#t-sillon').value=t?(t.sillon||''):(pre.sillon||''); $('#t-notas').value=t?t.notas:'';
-  $('#t-save').dataset.ok=''; $('#t-save').dataset.lab=''; $('#t-save').textContent='Guardar';
+  $('#t-save').dataset.ok=''; $('#t-save').dataset.lab=''; $('#t-save').dataset.st=''; $('#t-save').textContent='Guardar';
   $('#t-del').hidden=!t; $('#t-wa').hidden=!t; $('#t-del').dataset.c='';  $('#t-del').textContent='Borrar';
   $('#t-info').textContent = t&&t.recordatorio_enviado ? 'Recordatorio enviado el '+new Date(t.recordatorio_enviado).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})+'.' : '';
   selPac(t ? (S.pacientes.get(t.paciente_id)||null) : (pre.paciente||null)); $('#t-pac-q').value='';
@@ -1157,6 +1158,25 @@ $('#f-turno').onsubmit = async e=>{
   const firma = choque ? choque.titulo+row.inicio+row.profesional_id : '';
   if (choque && $('#t-save').dataset.ok!==firma){ $('#t-save').dataset.ok=firma; $('#t-info').innerHTML='<b style="color:var(--bad)">Ese horario está bloqueado por una fecha familiar: '+esc(choque.titulo)+'.</b> Tocá Guardar otra vez si querés dar el turno igual.'; $('#t-save').textContent='Guardar igual'; return; }
   $('#t-save').disabled=true;
+  // sobreturno: si se pisa con otro turno del mismo profesional y sillón, decide el usuario
+  try{
+    row.sobreturno=false;
+    if (row.estado!=='cancelado' && row.profesional_id){
+      let qq=sb.from('turnos').select('id,paciente_id,profesional_id,inicio,sillon,motivo').eq('sede_id',sedeId).neq('estado','cancelado').lt('inicio',row.fin).gt('fin',row.inicio);
+      if (tEdit) qq=qq.neq('id',tEdit.id);
+      const pis=(await q(qq)).filter(o=>o.profesional_id===row.profesional_id && (o.sillon||'')===(row.sillon||''));
+      if (pis.length){
+        const firmaSt='st'+row.inicio+row.fin+row.profesional_id+row.sillon;
+        if (!(tEdit&&tEdit.sobreturno) && $('#t-save').dataset.st!==firmaSt){
+          $('#t-save').dataset.st=firmaSt; $('#t-save').disabled=false;
+          const quien=pis.map(o=>hm(new Date(o.inicio))+' '+esc(o.paciente_id?nombrePac(S.pacientes.get(o.paciente_id)):(o.motivo||'turno'))).join(', ');
+          $('#t-info').innerHTML='<b style="color:var(--bad)">Ese horario ya está ocupado: '+quien+'.</b> Tocá <b>Guardar como sobreturno</b> si querés darlo igual.';
+          $('#t-save').textContent='Guardar como sobreturno'; return;
+        }
+        row.sobreturno=true;
+      }
+    }
+  }catch(err){ toast(errMsg(err), true); $('#t-save').disabled=false; return; }
   try{
     if (tEdit){ await q(sb.from('turnos').update(row).eq('id', tEdit.id));
       if (tEdit.profesional_id && tEdit.profesional_id!==row.profesional_id) gcalSync({ borrado:{ id:tEdit.id, profesional_id:tEdit.profesional_id } });
