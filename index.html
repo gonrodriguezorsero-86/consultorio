@@ -2787,7 +2787,8 @@ async function importarBenty(){
   document.querySelector('nav.tabs').addEventListener('click',()=>document.querySelectorAll('.card.full').forEach(close));
 })();
 setInterval(()=>{ if(!$('#v-app').hidden && vista==='agenda' && !document.querySelector('dialog[open]')) pintarAgenda().catch(()=>{}); }, 60000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+if ('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js',{ updateViaCache:'none' }).then(r=>{ r.update().catch(()=>{}); setInterval(()=>r.update().catch(()=>{}), 10*60e3); }).catch(()=>{});
+  let recargado=false; navigator.serviceWorker.addEventListener('controllerchange', ()=>{ if(recargado || document.querySelector('dialog[open]')) return; recargado=true; location.reload(); }); }
 /* ---------- instalar como app ---------- */
 (()=>{
   let ev=null;
