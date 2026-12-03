@@ -2440,7 +2440,11 @@ async function pintarLab(){
 $('#lab-f').addEventListener('click', e=>{ if(!e.target.dataset.f) return; labF=e.target.dataset.f; $$('#lab-f button').forEach(b=>b.classList.toggle('on',b===e.target)); pintarLab(); });
 $('#lab-q').addEventListener('input', ()=>pintarLab());
 $('#lab-nuevo').onclick=()=>abrirLab(null);
-$('#lab-list').addEventListener('click', e=>{ const tr=e.target.closest('tr[data-id]'); if(tr) abrirLab(S.lab.find(j=>j.id===tr.dataset.id)); });
+$('#lab-list').addEventListener('click', async e=>{ const tr=e.target.closest('tr[data-id]'); if(!tr) return;
+  // leer el trabajo actualizado antes de editarlo, para no pisar cambios hechos en G3 Lab de la PC
+  let j=S.lab.find(x=>x.id===tr.dataset.id);
+  try{ const r=await q(sb.from('lab_trabajos').select('*').eq('id', tr.dataset.id)); if(r&&r[0]){ j=r[0]; const i=S.lab.findIndex(x=>x.id===j.id); if(i>=0) S.lab[i]=j; } }catch(err){}
+  abrirLab(j); });
 function abrirLab(j){
   labEdit=j; const f=$('#f-lab'); f.reset();
   ['paciente','cliente','trabajo','entrega','estado','notas'].forEach(k=>f[k].value=j?(j[k]||''):'');
@@ -2484,7 +2488,13 @@ $('#f-lab').onsubmit=async e=>{
   const row={ paciente:f.paciente.value.trim(), cliente:f.cliente.value.trim()||'Sin asignar', trabajo:f.trabajo.value.trim()||'Trabajo', entrega:f.entrega.value||null, estado:f.estado.value, precio:+f.precio.value||0, notas:f.notas.value.trim() };
   row.entregado = row.estado==='Entregado' ? (labEdit&&labEdit.entregado||ymd(new Date())) : null;
   try{
-    if (labEdit) await q(sb.from('lab_trabajos').update(row).eq('id', labEdit.id));
+    if (labEdit) {
+      // mandar solo lo que se cambio en este formulario
+      const cambios={}; const norm0=v=>v==null?'':String(v);
+      Object.keys(row).forEach(k=>{ if(k==='precio' ? (+row[k]||0)!==(+labEdit[k]||0) : norm0(row[k])!==norm0(labEdit[k])) cambios[k]=row[k]; });
+      if (cambios.estado===undefined) delete cambios.entregado;
+      if (Object.keys(cambios).length) await q(sb.from('lab_trabajos').update(cambios).eq('id', labEdit.id));
+    }
     else { const d=new Date(); row.id=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+Math.floor(100+Math.random()*900); row.ingreso=ymd(d); await q(sb.from('lab_trabajos').insert(row)); }
     $('#d-lab').close(); toast('Guardado.'); pintarLab();
   }catch(err){ toast(errMsg(err), true); }
