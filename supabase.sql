@@ -612,3 +612,35 @@ alter table public.turnos drop constraint if exists turnos_sin_superposicion;
 alter table public.turnos add constraint turnos_sin_superposicion
   exclude using gist (profesional_id with =, sillon with =, tstzrange(inicio, fin) with &&)
   where (estado <> 'cancelado' and profesional_id is not null and not sobreturno);
+
+-- Etapa 8 · Una sola carga: cierre de cada turno (qué se hizo y qué se cobró), egresos de la secretaria y agenda traída de Benty
+alter table public.turnos add column if not exists cierre jsonb;
+alter table public.turnos add column if not exists benty_id text;
+create unique index if not exists turnos_benty on public.turnos (benty_id) where benty_id is not null;
+alter table public.pacientes add column if not exists benty_id text;
+create index if not exists pacientes_benty on public.pacientes (benty_id) where benty_id is not null;
+alter table public.pagos add column if not exists turno_id uuid references public.turnos(id) on delete set null;
+alter table public.pagos add column if not exists benty_id text;
+create unique index if not exists pagos_benty on public.pagos (benty_id) where benty_id is not null;
+create index if not exists pagos_turno on public.pagos (turno_id) where turno_id is not null;
+alter table public.movimientos add column if not exists turno_id uuid references public.turnos(id) on delete set null;
+alter table public.movimientos add column if not exists benty_id text;
+create unique index if not exists movimientos_benty on public.movimientos (benty_id) where benty_id is not null;
+-- la secretaria carga egresos (materiales, laboratorio, sueldos…) y ve solo los que cargó ella
+drop policy if exists carga_egresos on public.movimientos;
+create policy carga_egresos on public.movimientos for insert to authenticated
+  with check (public.puede_sede(sede_id) and tipo = 'egreso');
+drop policy if exists ver_mis_cargas on public.movimientos;
+create policy ver_mis_cargas on public.movimientos for select to authenticated
+  using (public.puede_sede(sede_id) and creado_por = auth.uid());
+drop policy if exists editar_mis_cargas on public.movimientos;
+create policy editar_mis_cargas on public.movimientos for update to authenticated
+  using (public.puede_sede(sede_id) and creado_por = auth.uid()) with check (public.puede_sede(sede_id) and tipo = 'egreso');
+drop policy if exists borrar_mis_cargas on public.movimientos;
+create policy borrar_mis_cargas on public.movimientos for delete to authenticated
+  using (public.puede_sede(sede_id) and creado_por = auth.uid() and fecha >= current_date - 7);
+-- estado de la sincronización con Benty (una fila por sede: benty_avellaneda…): la puede guardar cualquiera del personal
+drop policy if exists benty_sync on public.config;
+create policy benty_sync on public.config for all to authenticated
+  using (public.es_personal() and clave like 'benty\_%') with check (public.es_personal() and clave like 'benty\_%');
+select 'etapa 8 lista' as estado;
