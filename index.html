@@ -3103,7 +3103,7 @@ async function sincronizarBenty(d, src, origin){
     // profesionales de Benty → de la app (por nombre, se recuerda)
     const profMap=Object.assign({}, b.prof||{});
     for(const u of d.usuarios){ if(profMap[u.bid]!==undefined) continue; const a=normTxt(u.nombre).split(' ').filter(w=>w.length>2);
-      const m=S.prof.find(p=>{ const x=normTxt(p.nombre); return a.length && a.filter(w=>x.includes(w)).length>=Math.min(2,a.length); }); profMap[u.bid]=m?m.id:null; }
+      const m=S.prof.find(p=>{ const x=normTxt(p.nombre), nx=x.split(' ').filter(w=>w.length>2).length; return a.length && nx && a.filter(w=>x.includes(w)).length>=Math.min(2,a.length,nx); }); profMap[u.bid]=m?m.id:null; }
     const sillon={}; d.oficinas.forEach(o=>{ const n=normTxt(o.nombre); sillon[o.bid]= n.includes('granito')?'Granito': n.includes('madera')?'Madera':''; });
     // pacientes
     say('Buscando pacientes…');
