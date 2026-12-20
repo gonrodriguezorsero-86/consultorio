@@ -3075,7 +3075,9 @@ async function pintarBentyCard(){
 }
 // la app abierta desde el favorito le avisa a Benty qué rango quiere
 async function avisarBentyListo(){
-  if (!window.opener){ toast('Para traer la agenda, tocá el favorito "→ RN Consultorio" desde Benty.', true); return; }
+  // se abre como ventana nueva (Chrome) o dentro de Benty (navegadores que no abren ventanas)
+  const benty = window.opener || (window.parent!==window ? window.parent : null);
+  if (!benty){ toast('Para traer la agenda, tocá el favorito "→ RN Consultorio" desde Benty.', true); return; }
   if (perfil.rol==='profesional'){ toast('La agenda de Benty la trae la secretaria o un administrador.', true); return; }
   let b={}; try{ b=await bentyCfg(); }catch(e){ toast(esFaltaCierre(e)?FALTA_SQL8:errMsg(e), true); return; }
   const hoy=startDay(new Date());
@@ -3087,7 +3089,7 @@ async function avisarBentyListo(){
   BS.pide={ desde:desde.toISOString(), hasta:addDays(hoy,120).toISOString(), txDesde: txD<txH ? txD.toISOString() : null, txHasta:txH.toISOString(), corte: b.corte ? new Date(b.corte+'T00:00:00').toISOString() : null };
   BS.cfg=b; BS.corte=corte;
   toast('Conectando con Benty…');
-  try{ window.opener.postMessage({ rn:'benty-listo', ...BS.pide }, '*'); }catch(e){}
+  try{ benty.postMessage({ rn:'benty-listo', ...BS.pide }, '*'); }catch(e){}
 }
 const BS={ pide:null, cfg:null, esperaPac:null };
 window.addEventListener('message', e=>{
