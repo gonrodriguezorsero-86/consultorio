@@ -838,6 +838,7 @@ async function entrar(){
   if (!data || !data.activo){ show('#v-pend'); return; }
   perfil = data; show('#v-app');
   await cargarBase();
+  if (location.hash==='#copia-benty'){ irA('agenda'); avisarBentyListo(); return; }
   irA(LS.get('rn_tab','agenda'));
 }
 
@@ -2996,6 +2997,129 @@ $('#f-cobro').onsubmit=async e=>{
     $('#d-cobro').close(); toast('Cobro cargado: '+$$$(+f.monto.value)+'.'); pintarCierreDia().catch(()=>{}); if(vista==='caja') pintarCaja(); }
   catch(err){ toast(errMsg(err), true); }
 };
+
+/* ---------- COPIA ÚNICA DESDE BENTY (temporal: se borra después de usarla, la app no queda conectada) ---------- */
+// En Benty se toca un favorito (bookmarklet): abre esta app, le pide los datos a Benty con la sesión de ahí y los manda acá.
+const APP_URL = location.origin + location.pathname;
+const BENTY_ORG = '61e6d0d4a04072ef34d0b1c0';
+const B_EST = { '0':'reservado','2':'esperando','3':'confirmado','4':'confirmado','5':'confirmado','6':'confirmado','7':'confirmado','8':'atendido','9':'cancelado','a':'ausente' };
+const B_MED = { CASH:'Efectivo', TRANSFER:'Transferencia', CREDIT_CARD:'Crédito', DEBIT_CARD:'Débito', CHECK:'Otro' };
+function catEgreso(txt){ const t=norm(txt);
+  if (/sueldo|horas? a|\bhs\b/.test(t)) return 'Sueldos y cargas';
+  if (/laborator|pelaez|\blab\b/.test(t)) return 'Laboratorio';
+  if (/pagamos a|pago a (mauri|dr|dra)|honorario/.test(t)) return 'Pago a profesionales';
+  if (/fresadora|destiladora|autoclave|compresor|equipo|scanner|escaner|impresora 3d/.test(t)) return 'Equipamiento (inversión)';
+  if (/turbina|arreglo|repara|service|mantenim/.test(t)) return 'Mantenimiento';
+  if (/material|dental|tecnodent|martin|copba|colegio|limas|conos|resina|composite|ball att|cazoleta|brackets|aparato/.test(t)) return 'Materiales dentales';
+  if (/farmacia|guante|barbijo|bioseg/.test(t)) return 'Insumos y bioseguridad';
+  if (/luz|gas|agua|internet|telefono|edesur|metrogas|aysa/.test(t)) return 'Servicios (luz, gas, agua, internet)';
+  if (/fotocopia|papeler|libreria/.test(t)) return 'Otros';
+  return 'Otros'; }
+async function avisarBentyListo(){
+  const benty = window.opener || (window.parent!==window ? window.parent : null);
+  if (!benty || perfil.rol!=='admin'){ toast('La copia desde Benty la hace un administrador.', true); return; }
+  const hoy=startDay(new Date()), corte=ymd(addDays(hoy,1));
+  BS.pide={ desde:new Date(2025,9,1).toISOString(), hasta:addDays(hoy,1).toISOString(), txDesde:new Date(2026,0,1).toISOString(), txHasta:addDays(hoy,1).toISOString(), corte:null };
+  BS.cfg={}; BS.corte=corte;
+  toast('Copiando desde Benty…');
+  try{ benty.postMessage({ rn:'benty-listo', ...BS.pide }, '*'); }catch(e){}
+}
+const BS={ pide:null, cfg:null, esperaPac:null };
+window.addEventListener('message', e=>{
+  if (!/^https:\/\/[a-z0-9-]+\.benty\.com\.ar$/.test(e.origin)) return;
+  const d=e.data; if(!d) return;
+  if (d.fuente==='benty-pac' && BS.esperaPac){ BS.esperaPac(d.pacientes||[]); BS.esperaPac=null; return; }
+  if (d.fuente==='benty-sync'){ if(!perfil||perfil.rol!=='admin'||!BS.pide) return; sincronizarBenty(d, e.source, e.origin); }
+});
+async function sincronizarBenty(d, src, origin){
+  const paso=o=>{ try{ src.postMessage({ rn:'benty-paso', ...o }, origin); }catch(_){} };
+  const say=t=>{ paso({ msg:t }); };
+  try{
+    const b=BS.cfg||{}, corte=BS.corte;
+    // profesionales de Benty → de la app (por nombre, se recuerda)
+    const profMap=Object.assign({}, b.prof||{});
+    for(const u of d.usuarios){ if(profMap[u.bid]!==undefined) continue; const a=normTxt(u.nombre).split(' ').filter(w=>w.length>2);
+      const m=S.prof.find(p=>{ const x=normTxt(p.nombre), nx=x.split(' ').filter(w=>w.length>2).length; return a.length && nx && a.filter(w=>x.includes(w)).length>=Math.min(2,a.length,nx); }); profMap[u.bid]=m?m.id:null; }
+    const sillon={}; d.oficinas.forEach(o=>{ const n=normTxt(o.nombre); sillon[o.bid]= n.includes('granito')?'Granito': n.includes('madera')?'Madera':''; });
+    // pacientes
+    say('Buscando pacientes…');
+    const ps=await todas('pacientes','id,nombre,apellido,notas,benty_id');
+    const porBid=new Map(), porSeq=new Map(), porNom=new Map();
+    ps.forEach(p=>{ if(p.benty_id) porBid.set(p.benty_id,p.id); const m=/Importado de Benty \(HC (\d+)\)/.exec(p.notas||''); if(m) porSeq.set(m[1],p.id); porNom.set(claveNom(p.nombre+' '+p.apellido),p.id); });
+    const buscar=p=> p && (porBid.get(p.bid) || (p.seq!=null && porSeq.get(String(p.seq))) || porNom.get(claveNom(p.nombre||'')));
+    const necesito=new Map(); d.turnos.forEach(t=>t.pac&&t.pac.bid&&necesito.set(t.pac.bid,t.pac)); d.tx.forEach(x=>x.pac&&x.pac.bid&&necesito.set(x.pac.bid,x.pac));
+    const pid={}, ponerBid=[];
+    for(const p of necesito.values()){ const id=buscar(p); if(id){ pid[p.bid]=id; if(!porBid.has(p.bid)) ponerBid.push([id,p.bid]); } }
+    const faltan=[...necesito.values()].filter(p=>!pid[p.bid]).map(p=>p.bid);
+    let pn=0;
+    if (faltan.length){
+      const llegan=new Promise(ok=>{ BS.esperaPac=ok; setTimeout(()=>{ if(BS.esperaPac){ BS.esperaPac=null; ok([]); } }, 300000); });
+      paso({ faltan }); const det=await llegan;
+      const nuevos=[];
+      for(const x of det){ const nom=x.given_name||'', ape=x.family_name||'', full=x.name||(nom+' '+ape);
+        let id=(x.seq!=null&&porSeq.get(String(x.seq))) || porNom.get(claveNom(nom+' '+ape)) || porNom.get(claveNom(full));
+        if(!id){ id=crypto.randomUUID(); const dni=((x.identifications||[]).find(i=>/dni/i.test(i.idType))||{}).number||'';
+          nuevos.push({ id, sede_id:sedeId, nombre:nom||full||'(sin nombre)', apellido:nom?ape:'', dni, telefono:(x.phones||[])[0]||'', email:(x.emails||[])[0]||'', fecha_nac:x.dateOfBirth?String(x.dateOfBirth).slice(0,10):null, notas:'Importado de Benty (HC '+x.seq+')', benty_id:x._id });
+          porNom.set(claveNom(nom+' '+ape), id); }
+        else ponerBid.push([id,x._id]);
+        pid[x._id]=id; porBid.set(x._id,id); }
+      for(let i=0;i<nuevos.length;i+=200){ await q(sb.from('pacientes').insert(nuevos.slice(i,i+200))); pn+=Math.min(200,nuevos.length-i); }
+    }
+    for(let i=0;i<ponerBid.length;i+=10){ say(`Vinculando pacientes con Benty… ${i}/${ponerBid.length}`); await Promise.all(ponerBid.slice(i,i+10).map(([id,bid])=>sb.from('pacientes').update({ benty_id:bid }).eq('id', id).is('benty_id', null))); }
+    // turnos
+    say('Actualizando turnos…');
+    const [rD,rH]=d.rango;
+    const ex=await todas('turnos','id,paciente_id,profesional_id,inicio,fin,estado,motivo,sillon,benty_id,cierre,origen,sobreturno', qq=>qq.gte('inicio', rD).lt('inicio', rH));
+    const exBid=new Map(), exKey=new Map(); ex.forEach(t=>{ if(t.benty_id) exBid.set(t.benty_id,t); exKey.set(t.paciente_id+'|'+(+new Date(t.inicio)), t); });
+    const iso=s=>new Date(Date.UTC(+s.slice(0,4),+s.slice(4,6)-1,+s.slice(6,8),+s.slice(8,10),+s.slice(10,12))).toISOString();
+    const ins=[], upd=[], visto=new Set(); let sinPac=0;
+    for(const t of d.turnos){ const p=t.pac&&pid[t.pac.bid]; if(!p){ sinPac++; continue; }
+      const row={ sede_id:sedeId, paciente_id:p, profesional_id:profMap[t.prof]||null, inicio:iso(t.ini), fin:iso(t.fin), motivo:t.motivo||'', estado:B_EST[t.estado]||'reservado', sillon:sillon[t.ofi]||'', benty_id:t.bid, origen:'benty' };
+      const e=exBid.get(t.bid)||exKey.get(p+'|'+(+new Date(row.inicio)));
+      if (row.estado==='atendido') row.cierre={ origen:'benty' }; // copiado: no aparece como "sin cerrar"
+      if (!e){ ins.push(row); continue; }
+      if (e.cierre) delete row.cierre;
+      visto.add(e.id);
+      // lo que se cerró en la app manda: Benty no pisa "atendido" ni "ausente"
+      if (e.cierre || ['atendido','ausente'].includes(e.estado)) row.estado=e.estado;
+      const cambio = e.benty_id!==row.benty_id || e.estado!==row.estado || +new Date(e.inicio)!==+new Date(row.inicio) || +new Date(e.fin)!==+new Date(row.fin) || (e.profesional_id||null)!==row.profesional_id || (e.sillon||'')!==row.sillon || (e.motivo||'')!==row.motivo || (row.cierre && !e.cierre);
+      if (cambio) upd.push({ id:e.id, ...row, origen:e.origen||'benty' });
+    }
+    // turnos que ya no están en Benty (los borraron): se cancelan si no se cerraron en la app
+    const borrados=ex.filter(t=>t.origen==='benty' && !visto.has(t.id) && !t.cierre && !['atendido','ausente','cancelado'].includes(t.estado));
+    let tn=0, tu=0, tst=0, tx_=0;
+    const grabar=async (r, esNuevo)=>{ try{ if(esNuevo) await q(sb.from('turnos').insert(r)); else await q(sb.from('turnos').update(r).eq('id', r.id)); return true; }
+      catch(err){ if(err&&err.code==='23P01'){ try{ const r2={...r, sobreturno:true}; if(esNuevo) await q(sb.from('turnos').insert(r2)); else await q(sb.from('turnos').update(r2).eq('id', r.id)); tst++; return true; }catch(_){} } tx_++; return false; } };
+    for(let i=0;i<ins.length;i+=100){ say(`Cargando turnos nuevos… ${i}/${ins.length}`); const lote=ins.slice(i,i+100); try{ await q(sb.from('turnos').insert(lote)); tn+=lote.length; }catch(_){ for(const r of lote) if(await grabar(r,true)) tn++; } }
+    for(let i=0;i<upd.length;i+=100){ say(`Actualizando turnos… ${i}/${upd.length}`); const lote=upd.slice(i,i+100); try{ await q(sb.from('turnos').upsert(lote)); tu+=lote.length; }catch(_){ for(const r of lote) if(await grabar(r,false)) tu++; } }
+    if (borrados.length) await q(sb.from('turnos').update({ estado:'cancelado' }).in('id', borrados.map(t=>t.id)));
+    // cobros y egresos de Benty anteriores al corte (una sola vez cada uno)
+    let pgN=0, egN=0, pgT=0, egT=0;
+    if (d.tx.length){
+      say('Pasando cobros y egresos anteriores al corte…');
+      const [yaP, yaM]=await Promise.all([ todas('pagos','benty_id', qq=>qq.not('benty_id','is',null)), todas('movimientos','benty_id', qq=>qq.not('benty_id','is',null)).catch(()=>[]) ]);
+      const sP=new Set(yaP.map(x=>x.benty_id)), sM=new Set(yaM.map(x=>x.benty_id));
+      // el cobro es del profesional que más atendió a ese paciente en los ~2 meses alrededor del pago
+      const porPac={}; d.turnos.forEach(t=>{ if(!t.pac||['9','a'].includes(t.estado)) return; (porPac[t.pac.bid]=porPac[t.pac.bid]||[]).push({ t:+new Date(iso(t.ini)), h:(+new Date(iso(t.fin))-+new Date(iso(t.ini)))/36e5, prof:t.prof }); });
+      const deQuien=x=>{ const asig=(x.asignados||[]).map(a=>profMap[a]).find(Boolean); if(asig) return asig; const L=porPac[x.pac&&x.pac.bid]||[]; if(!L.length) return null; const f=+new Date(x.fecha); let sel=L.filter(y=>Math.abs(y.t-f)<=75*864e5); if(!sel.length) sel=L; const h={}; sel.forEach(y=>h[y.prof]=(h[y.prof]||0)+y.h); const top=Object.entries(h).sort((a,b)=>b[1]-a[1])[0]; return top?profMap[top[0]]||null:null; };
+      const fechaAr=s=>ymd(new Date(s));
+      const pagos=[], movs=[];
+      for(const x of d.tx){ const f=fechaAr(x.fecha); if (f>=corte || x.moneda && x.moneda!=='ARS') continue;
+        if (x.monto>0){ if(sP.has(x.bid)) continue; const p=x.pac&&pid[x.pac.bid]; if(!p) continue;
+          pagos.push({ sede_id:sedeId, paciente_id:p, fecha:f, monto:x.monto, medio:B_MED[x.medio]||'Otro', concepto:('Benty'+(x.trat?' · '+x.trat:'')+(x.desc?' · '+x.desc:'')).slice(0,200), profesional_id:deQuien(x), benty_id:x.bid }); }
+        else if (x.monto<0){ if(sM.has(x.bid)) continue;
+          movs.push({ sede_id:sedeId, tipo:'egreso', fecha:f, monto:-x.monto, categoria:catEgreso(x.desc), concepto:(x.desc||'Egreso de Benty').slice(0,200), medio:B_MED[x.medio]||'Otro', benty_id:x.bid }); } }
+      for(let i=0;i<pagos.length;i+=200){ say(`Pasando cobros… ${i}/${pagos.length}`); const l=pagos.slice(i,i+200); await q(sb.from('pagos').insert(l)); pgN+=l.length; pgT+=l.reduce((s,x)=>s+x.monto,0); }
+      for(let i=0;i<movs.length;i+=200){ const l=movs.slice(i,i+200); await q(sb.from('movimientos').insert(l)); egN+=l.length; egT+=l.reduce((s,x)=>s+x.monto,0); }
+    }
+    const resumen=`${tn} turnos nuevos, ${tu} actualizados${borrados.length?', '+borrados.length+' cancelados (ya no estaban en Benty)':''}${pn?', '+pn+' pacientes nuevos':''} · ${pgN} cobros (${$$$(pgT)}) y ${egN} egresos (${$$$(egT)})${tst?' · '+tst+' sobreturnos':''}${tx_?' · '+tx_+' no se pudieron cargar':''}${sinPac?' · '+sinPac+' sin paciente':''}`;
+    const aviso='';
+    paso({ fin:'<b>Listo.</b> '+esc(resumen)+(aviso?'<br><br>'+esc(aviso):'') });
+    toast('Copia de Benty: '+resumen+'.'); if (aviso) setTimeout(()=>toast(aviso, true), 2800);
+    history.replaceState(null,'',location.pathname); BS.pide=null;
+    if (vista==='agenda') pintarAgenda().catch(()=>{});
+  }catch(err){ paso({ fin:'<span style="color:#ff8a80">Se cortó: '+esc(esFaltaCierre(err)?FALTA_SQL8:errMsg(err))+'</span> Lo que ya se cargó queda; podés volver a tocar el botón.' }); toast(errMsg(err), true); }
+}
 
 /* ---------- tarjetas a pantalla completa ---------- */
 (function(){
