@@ -2900,7 +2900,7 @@ function horasUnion(l){ l=l.slice().sort((a,b)=>a[0]-b[0]); let tot=0, a=-1, b=-
 // adivina el tratamiento por el motivo del turno (sirve de sugerencia: igual hay que confirmarlo)
 function catDeMotivo(m){
   const t=norm(m); if(!t) return '';
-  const R=[[/primera vez|1ra vez|nuevo paciente/,'Consulta primera vez'],[/implante.*(control|protesis|corona)|(control|corona).*implante/,'Implantes – prótesis y controles'],[/implante/,'Implantes – cirugía'],[/endodon|conducto/,'Endodoncia'],[/limpieza|profilaxis|tartrectom/,'Limpieza / profilaxis'],[/escane|preparac|tallado/,'Preparación y escaneo (coronas, incrustaciones, puentes)'],[/cementad|cementar/,'Cementado (coronas, incrustaciones, puentes)'],[/provisori/,'Provisorios'],[/extracc|exodonc|cirug|muela de juicio/,'Extracción / cirugía'],[/blanque/,'Blanqueamiento'],[/ortodon|bracket|aparato|alineador/,'Ortodoncia'],[/raspaje|perio/,'Periodoncia'],[/fibra|perno|reconstruc/,'Reconstrucción con fibra'],[/composite|caries|restaurac|operatoria|carilla de resina/,'Restauración directa (composite)'],[/ajuste|pulido|retoque|desgaste/,'Ajuste / retoque / pulido'],[/urgencia|dolor|se le rompi|fractur/,'Urgencia'],[/control|consulta|revision/,'Consulta / control']];
+  const R=[[/primera vez|1ra vez|nuevo paciente/,'Consulta primera vez'],[/fibra|perno|reconstruc/,'Reconstrucción con fibra'],[/implante.*(control|protesis|corona)|(control|corona).*implante/,'Implantes – prótesis y controles'],[/implante/,'Implantes – cirugía'],[/endodon|conducto/,'Endodoncia'],[/limpieza|profilaxis|tartrectom/,'Limpieza / profilaxis'],[/escane|preparac|tallado/,'Preparación y escaneo (coronas, incrustaciones, puentes)'],[/cementad|cementar/,'Cementado (coronas, incrustaciones, puentes)'],[/provisori/,'Provisorios'],[/extracc|exodonc|cirug|muela de juicio/,'Extracción / cirugía'],[/blanque/,'Blanqueamiento'],[/ortodon|bracket|aparato|alineador/,'Ortodoncia'],[/raspaje|perio/,'Periodoncia'],[/composite|caries|restaurac|operatoria|carilla de resina/,'Restauración directa (composite)'],[/ajuste|pulido|retoque|desgaste/,'Ajuste / retoque / pulido'],[/urgencia|dolor|se le rompi|fractur/,'Urgencia'],[/control|consulta|revision/,'Consulta / control']];
   const r=R.find(([re])=>re.test(t)); return r?r[1]:'';
 }
 let TC={ ok:false, pago:null, mov:null };
@@ -2909,7 +2909,8 @@ async function prepararCierre(t){
   const c=(t&&t.cierre)||{};
   $('#tc-cat').innerHTML='<option value="">Elegí…</option>'+CAT_TRAT.map(x=>`<option>${esc(x)}</option>`).join('');
   $('#tc-cat').value = c.categoria || catDeMotivo(t?t.motivo:'');
-  $('#tc-det').value=c.detalle||''; $('#tc-piezas').value=c.piezas||'';
+  const pz=/piezas?\s*((?:\d{1,2}(?:\.\d)?[\s,y-]*)+)/i.exec(t&&t.motivo||'');
+  $('#tc-det').value=c.detalle||''; $('#tc-piezas').value=c.piezas||(pz?pz[1].replace(/\by\b|,/g,' ').replace(/\s+/g,' ').trim():'');
   $('#tc-monto').value=''; $('#tc-medio').value='Efectivo'; $('#tc-gasto').value=''; $('#tc-gtipo').value='Laboratorio'; $('#tc-prov').value='';
   const pr=t?t.profesional_id:$('#t-prof').value;
   $('#tc-prof').innerHTML=S.prof.map(p=>`<option value="${p.id}">${esc(nombreProf(p))}</option>`).join('');
