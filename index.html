@@ -321,7 +321,8 @@ body.has-full{overflow:hidden}
         <aside class="side">
           <div class="card" id="cd-card"><h3>Cerrar el día</h3><div id="cd-list" style="margin-top:6px"></div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn ghost" id="cd-cobro" style="padding:6px 10px">+ Cobro sin turno</button><button type="button" class="btn ghost" id="cd-egr" style="padding:6px 10px">+ Egreso</button></div>
-            <div id="cd-pie" class="hint" style="margin-top:8px"></div></div>
+            <div id="cd-pie" class="hint" style="margin-top:8px"></div>
+            <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer"><input type="checkbox" id="cd-avisos" style="width:auto"> 🔔 Avisos de recepción en esta compu</label></div>
           <div class="card" id="pend-side"><h3>Pendientes</h3><div id="ps-list" style="margin-top:6px"></div></div>
           <div class="card"><h3 id="r-ttl">Recordatorios para mañana</h3><div id="r-list" style="margin-top:6px"></div></div>
           <div class="card"><h3>Cumpleaños de hoy</h3><div id="c-list" style="margin-top:6px"></div></div>
@@ -548,14 +549,19 @@ body.has-full{overflow:hidden}
   <label>Estado<select id="t-estado">
     <option value="reservado">Creado</option><option value="esperando">Esperando confirmación</option><option value="confirmado">Confirmado</option><option value="atendido">Atendido</option><option value="ausente">Ausente</option><option value="cancelado">Cancelado</option>
   </select></label>
+  <button type="button" class="btn" id="t-termine" hidden style="background:var(--good,#1b8a4a);color:#fff">✓ Terminé con el paciente</button>
   <div id="t-cierre" class="cierre" hidden>
     <h3>Qué se hizo y qué se cobró</h3>
     <div class="row"><label>Tratamiento<select id="tc-cat"></select></label><label>Pieza(s)<input id="tc-piezas" autocomplete="off" placeholder="Ej: 26 o 11 21"></label></div>
     <label>Detalle<input id="tc-det" autocomplete="off" placeholder="Ej: composite clase II ocluso-mesial"></label>
+    <div class="row"><label>Próximo turno<select id="tc-prox"><option value="">No hace falta</option><option value="7">En 1 semana</option><option value="14">En 2 semanas</option><option value="21">En 3 semanas</option><option value="30">En 1 mes</option><option value="90">En 3 meses</option><option value="180">En 6 meses</option></select></label><label>Duración (min)<input id="tc-proxdur" type="number" min="15" step="15" inputmode="numeric" placeholder="Ej: 60"></label></div>
+    <label>Nota para recepción<input id="tc-nota" autocomplete="off" placeholder="Ej: cobrar la mitad, darle el presupuesto"></label>
+    <p class="hint" id="tc-cobro-h" style="margin:0"></p>
     <div class="row"><label>Cobró hoy ($)<input id="tc-monto" type="number" min="0" step="1" inputmode="numeric" placeholder="0 si no pagó"></label><label>Medio<select id="tc-medio"><option>Efectivo</option><option>Transferencia</option><option>Débito</option><option>Crédito</option><option>Mercado Pago</option><option>Dólares</option><option>Obra social</option><option>Otro</option></select></label></div>
     <label>El cobro es de<select id="tc-prof"></select></label>
     <div class="row"><label>Materiales / laboratorio de este turno ($)<input id="tc-gasto" type="number" min="0" step="1" inputmode="numeric" placeholder="Opcional"></label><label>Tipo de gasto<select id="tc-gtipo"><option>Laboratorio</option><option>Materiales dentales</option></select></label></div>
     <label id="tc-prov-l" hidden>Proveedor o laboratorio<input id="tc-prov" list="dl-labs" autocomplete="off"></label>
+    <label class="chk" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="tc-nopaga" style="width:auto"> No paga hoy (queda a cuenta)</label>
     <p class="hint" id="tc-info"></p>
   </div>
   <label>Notas<textarea id="t-notas" rows="2"></textarea></label>
@@ -721,6 +727,13 @@ body.has-full{overflow:hidden}
   <p class="hint" id="mv-hint"></p>
   <div class="dacts"><button type="button" class="btn ghost" id="mv-cancel">Cancelar</button><button class="btn">Guardar</button></div>
 </form></dialog>
+<dialog id="d-aviso"><div style="display:flex;flex-direction:column;gap:10px;min-width:min(420px,86vw)">
+  <p class="hint" style="margin:0">🔔 Recepción · <span id="av-n"></span></p>
+  <h2 id="av-t" style="margin:0"></h2>
+  <p id="av-d" style="margin:0"></p>
+  <ol id="av-pasos" style="margin:0;padding-left:20px;line-height:1.7"></ol>
+  <div class="dacts"><button type="button" class="btn ghost" id="av-luego">Más tarde</button><button type="button" class="btn" id="av-go">Cobrar</button></div>
+</div></dialog>
 <dialog id="d-cobro"><form id="f-cobro">
   <h2>Cobro sin turno</h2>
   <p class="hint">Cuotas, saldos o señas de alguien que vino solo a pagar o que transfirió.</p>
@@ -1224,6 +1237,7 @@ $('#f-turno').onsubmit = async e=>{
   const row={ sede_id:sedeId, paciente_id:tPac?tPac.id:null, profesional_id:$('#t-prof').value||null, inicio:ini.toISOString(), fin:fin.toISOString(), motivo:$('#t-motivo').value.trim(), estado:$('#t-estado').value, notas:$('#t-notas').value.trim(), sillon:$('#t-sillon').value };
   if (!row.paciente_id && !row.motivo){ toast('Elegí un paciente o escribí un motivo (por ejemplo "Bloqueado").', true); return; }
   if (row.estado==='atendido' && row.paciente_id && TC.ok && !$('#tc-cat').value){ toast('Falta elegir qué tratamiento se hizo.', true); $('#tc-cat').focus(); return; }
+  if (row.paciente_id && faltaCobro()){ toast('Cargá cuánto cobró o marcá "No paga hoy".', true); $('#tc-monto').focus(); return; }
   const lr = labParaTurno(row);
   if (lr && lr.nivel!=='ok' && row.estado==='confirmado' && (!tEdit || tEdit.estado!=='confirmado') && $('#t-save').dataset.lab!=='1'){ $('#t-save').dataset.lab='1'; $('#t-save').textContent='Confirmar igual'; toast('El trabajo de laboratorio todavía no está. Tocá "Confirmar igual" si ya lo revisaste.', true); return; }
   const choque = row.estado!=='cancelado' && (S.fam||[]).find(f=>f.profesional_id===row.profesional_id && new Date(f.inicio)<fin && new Date(f.fin)>ini);
@@ -2902,19 +2916,23 @@ function catDeMotivo(m){
   const R=[[/primera vez|1ra vez|nuevo paciente/,'Consulta primera vez'],[/fibra|perno|reconstruc/,'Reconstrucción con fibra'],[/implante.*(control|protesis|corona)|(control|corona).*implante/,'Implantes – prótesis y controles'],[/implante/,'Implantes – cirugía'],[/endodon|conducto/,'Endodoncia'],[/limpieza|profilaxis|tartrectom/,'Limpieza / profilaxis'],[/escane|preparac|tallado/,'Preparación y escaneo (coronas, incrustaciones, puentes)'],[/cementad|cementar/,'Cementado (coronas, incrustaciones, puentes)'],[/provisori/,'Provisorios'],[/extracc|exodonc|cirug|muela de juicio/,'Extracción / cirugía'],[/blanque/,'Blanqueamiento'],[/ortodon|bracket|aparato|alineador/,'Ortodoncia'],[/raspaje|perio/,'Periodoncia'],[/composite|caries|restaurac|operatoria|carilla de resina/,'Restauración directa (composite)'],[/ajuste|pulido|retoque|desgaste/,'Ajuste / retoque / pulido'],[/urgencia|dolor|se le rompi|fractur/,'Urgencia'],[/control|consulta|revision/,'Consulta / control']];
   const r=R.find(([re])=>re.test(t)); return r?r[1]:'';
 }
-let TC={ ok:false, pago:null, mov:null };
+let TC={ ok:false, pago:null, mov:null, c:{} };
+const esRecepcion = () => perfil.rol==='secretaria';
 async function prepararCierre(t){
-  TC={ ok:false, pago:null, mov:null };
-  const c=(t&&t.cierre)||{};
+  TC={ ok:false, pago:null, mov:null, c:(t&&t.cierre)||{} };
+  const c=TC.c;
   $('#tc-cat').innerHTML='<option value="">Elegí…</option>'+CAT_TRAT.map(x=>`<option>${esc(x)}</option>`).join('');
   $('#tc-cat').value = c.categoria || catDeMotivo(t?t.motivo:'');
   const pz=/piezas?\s*((?:\d{1,2}(?:\.\d)?[\s,y-]*)+)/i.exec(t&&t.motivo||'');
   $('#tc-det').value=c.detalle||''; $('#tc-piezas').value=c.piezas||(pz?pz[1].replace(/\by\b|,/g,' ').replace(/\s+/g,' ').trim():'');
+  $('#tc-prox').value=(c.prox&&c.prox.dias)||''; $('#tc-proxdur').value=(c.prox&&c.prox.dur)||''; $('#tc-nota').value=c.nota||'';
+  $('#tc-nopaga').checked = c.cobro==='no';
   $('#tc-monto').value=''; $('#tc-medio').value='Efectivo'; $('#tc-gasto').value=''; $('#tc-gtipo').value='Laboratorio'; $('#tc-prov').value='';
   const pr=t?t.profesional_id:$('#t-prof').value;
   $('#tc-prof').innerHTML=S.prof.map(p=>`<option value="${p.id}">${esc(nombreProf(p))}</option>`).join('');
   $('#tc-prof').value = pr || perfil.profesional_id || (S.prof[0]||{}).id || '';
-  $('#tc-info').textContent = c.categoria ? 'Cerrado el '+new Date(c.en).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+'. Si cambiás algo, se corrige el cobro (no se duplica).' : '';
+  $('#tc-info').textContent = c.categoria && c.en ? 'Cerrado el '+new Date(c.en).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'})+'. Si cambiás algo, se corrige el cobro (no se duplica).' : '';
+  $('#tc-cobro-h').innerHTML = c.cobro==='pendiente' ? '<b>Falta cobrar.</b>'+(c.nota?' Nota: '+esc(c.nota):'') : (esRecepcion()?'':'Si no cobrás vos, dejá el cobro vacío: a recepción le aparece el aviso para cobrar.');
   TC.ok=true; pintarCierreT();
   if (t && t.id){
     try{
@@ -2931,16 +2949,30 @@ async function prepararCierre(t){
 function pintarCierreT(){
   const on = $('#t-estado').value==='atendido' && !!tPac;
   $('#t-cierre').hidden=!on;
+  $('#t-termine').hidden = on || !tPac || !tEdit || ['ausente','cancelado'].includes($('#t-estado').value) || perfil.rol==='secretaria';
   $('#tc-prov-l').hidden = !(+$('#tc-gasto').value>0);
 }
 $('#t-estado').addEventListener('change', pintarCierreT);
 $('#tc-gasto').addEventListener('input', pintarCierreT);
 $('#t-prof').addEventListener('change', ()=>{ if(!TC.pago) $('#tc-prof').value=$('#t-prof').value; });
+$('#t-termine').onclick=()=>{ $('#t-estado').value='atendido'; pintarCierreT(); setTimeout(()=>($('#tc-cat').value?$('#tc-prox'):$('#tc-cat')).focus(),50); };
+// valida antes de guardar: recepción tiene que cargar el cobro o marcar que no paga
+function faltaCobro(){ return esRecepcion() && TC.ok && $('#t-estado').value==='atendido' && !(+$('#tc-monto').value>0) && !$('#tc-nopaga').checked && !TC.pago; }
 async function guardarCierre(id, row){
   if (!id || !row.paciente_id || row.estado!=='atendido' || !TC.ok) return;
-  const cierre={ categoria:$('#tc-cat').value, detalle:$('#tc-det').value.trim(), piezas:$('#tc-piezas').value.trim(), en:new Date().toISOString(), por:me.id };
+  const prev=TC.c||{}, monto=Math.round(+$('#tc-monto').value||0), nopaga=$('#tc-nopaga').checked;
+  const cobro = monto>0 || TC.pago&&monto>0 ? 'hecho' : nopaga ? 'no' : (prev.cobro==='hecho' && TC.pago ? 'hecho' : 'pendiente');
+  const cierre={ ...prev, categoria:$('#tc-cat').value, detalle:$('#tc-det').value.trim(), piezas:$('#tc-piezas').value.trim(), nota:$('#tc-nota').value.trim(), cobro,
+    en:prev.en||new Date().toISOString(), por:prev.por||me.id, editado:new Date().toISOString() };
+  if (cobro!=='pendiente' && prev.cobro==='pendiente'){ cierre.cobro_por=me.id; cierre.cobro_en=new Date().toISOString(); }
+  // próximo turno: queda en Pendientes → "Turnos por dar" (una sola vez)
+  const dias=+$('#tc-prox').value||0, dur=+$('#tc-proxdur').value||0;
+  if (dias && !(prev.prox&&prev.prox.tarea)){
+    try{ const tr=await q(sb.from('tareas').insert({ sede_id:sedeId, tipo:'turno', titulo:'Próximo turno'+(cierre.categoria?' · '+cierre.categoria:''), detalle:[dur?dur+' min':'', cierre.nota].filter(Boolean).join(' · '), paciente_id:row.paciente_id, profesional_id:row.profesional_id||null, turno_id:id, vence:ymd(addDays(startDay(new Date()),dias)) }).select().single());
+      cierre.prox={ dias, dur, tarea:tr&&tr.id }; }catch(e){ cierre.prox={ dias, dur }; }
+  } else if (dias) cierre.prox={ ...prev.prox, dias, dur }; else if (!dias && prev.prox && !prev.prox.tarea) delete cierre.prox;
   await q(sb.from('turnos').update({ cierre }).eq('id', id));
-  const fecha=ymd(new Date(row.inicio)), prof=$('#tc-prof').value||row.profesional_id||null, monto=Math.round(+$('#tc-monto').value||0);
+  const fecha=ymd(new Date(row.inicio)), prof=$('#tc-prof').value||row.profesional_id||null;
   const concepto=[cierre.categoria, cierre.piezas?'pieza '+cierre.piezas:'', cierre.detalle].filter(Boolean).join(' · ');
   const pago={ monto, medio:$('#tc-medio').value, profesional_id:prof, concepto, fecha };
   if (TC.pago){ if (monto>0) await q(sb.from('pagos').update(pago).eq('id', TC.pago.id)); else await q(sb.from('pagos').delete().eq('id', TC.pago.id)); }
@@ -2949,12 +2981,68 @@ async function guardarCierre(id, row){
   const mov={ monto:gasto, categoria:$('#tc-gtipo').value, concepto:[$('#tc-prov').value.trim(), nombrePac(tPac)].filter(Boolean).join(' · '), profesional_id:row.profesional_id||null, fecha };
   if (TC.mov){ if (gasto>0) await q(sb.from('movimientos').update(mov).eq('id', TC.mov.id)); else await q(sb.from('movimientos').delete().eq('id', TC.mov.id)); }
   else if (gasto>0) await q(sb.from('movimientos').insert({ ...mov, sede_id:sedeId, tipo:'egreso', medio:'Efectivo', turno_id:id }));
-  if (monto>0 || gasto>0) toast('Turno cerrado'+(monto>0?' · cobro '+$$$(monto):'')+(gasto>0?' · gasto '+$$$(gasto):'')+'.');
+  if (cobro==='pendiente' && !esRecepcion()) toast('Listo. A recepción le aparece el aviso para cobrar'+(cierre.prox?' y darle el próximo turno':'')+'.');
+  else if (monto>0 || gasto>0) toast('Turno cerrado'+(monto>0?' · cobro '+$$$(monto):'')+(gasto>0?' · gasto '+$$$(gasto):'')+'.');
+  // seguir con el próximo paso de recepción
+  if (AV.flujo && AV.flujo.id===id && cobro!=='pendiente'){ const f=AV.flujo; AV.flujo=null; if (cierre.prox && cierre.prox.dias) setTimeout(()=>pasoDarTurno(f.t, cierre), 350); else setTimeout(revisarRecepcion, 800); }
+}
+
+/* ---------- AVISOS A RECEPCIÓN: el profesional marca "Terminé" y a la secretaria le aparecen los pasos ---------- */
+const AV={ cola:[], actual:null, luego:{}, flujo:null, canal:null, timer:null };
+const avisosOn = () => { const v=LS.get('rn_avisos_'+(me&&me.id),''); return v==='' ? perfil.rol==='secretaria' : v==='1'; };
+function sonar(){ try{ const ac=new (window.AudioContext||window.webkitAudioContext)(); [0,0.18].forEach((d,i)=>{ const o=ac.createOscillator(), g=ac.createGain(); o.frequency.value=i?1046:784; g.gain.setValueAtTime(0.0001,ac.currentTime+d); g.gain.exponentialRampToValueAtTime(0.25,ac.currentTime+d+0.02); g.gain.exponentialRampToValueAtTime(0.0001,ac.currentTime+d+0.25); o.connect(g).connect(ac.destination); o.start(ac.currentTime+d); o.stop(ac.currentTime+d+0.3); }); }catch(e){} }
+async function revisarRecepcion(){
+  if (!perfil || !avisosOn() || !sedeId) return;
+  let l;
+  try{ l=await q(sb.from('turnos').select('*').eq('sede_id', sedeId).eq('estado','atendido').gte('inicio', addDays(startDay(new Date()),-2).toISOString()).eq('cierre->>cobro','pendiente').order('fin')); }catch(e){ return; }
+  const ahora=Date.now();
+  AV.cola=l.filter(t=>!(AV.luego[t.id]>ahora));
+  if (!AV.cola.length || $('#d-aviso').open || $('#d-turno').open || $('#d-cobro').open) return;
+  mostrarAviso(AV.cola[0]);
+}
+async function mostrarAviso(t){
+  if (!S.pacientes.has(t.paciente_id)){ try{ const p=await q(sb.from('pacientes').select('*').eq('id', t.paciente_id).maybeSingle()); if(p) S.pacientes.set(p.id,p); }catch(e){} }
+  const p=S.pacientes.get(t.paciente_id), c=t.cierre||{}, pr=profById(t.profesional_id);
+  AV.actual=t;
+  $('#av-n').textContent = AV.cola.length>1 ? AV.cola.length+' pacientes esperando' : 'hora de cobrar';
+  $('#av-t').textContent = nombrePac(p)+' terminó'+(pr?' con '+nombreProf(pr):'');
+  $('#av-d').innerHTML = [c.categoria?esc(c.categoria)+(c.piezas?' · pieza '+esc(c.piezas):''):'', c.detalle?esc(c.detalle):''].filter(Boolean).join(' · ') + (c.nota?`<br><b>Nota: ${esc(c.nota)}</b>`:'');
+  const pasos=['<b>Cobrar</b> (o marcar que no paga hoy)'];
+  if (c.prox&&c.prox.dias) pasos.push(`<b>Darle turno</b> en ${c.prox.dias>=30?Math.round(c.prox.dias/30)+(c.prox.dias>=60?' meses':' mes'):c.prox.dias/7+(c.prox.dias>7?' semanas':' semana')}${c.prox.dur?' ('+c.prox.dur+' min)':''}`);
+  $('#av-pasos').innerHTML=pasos.map(x=>`<li>${x}</li>`).join('');
+  $('#av-go').textContent='Cobrar';
+  $('#av-go').onclick=async ()=>{ $('#d-aviso').close(); AV.flujo={ id:t.id, t }; await abrirTurno(t); $('#t-estado').value='atendido'; pintarCierreT(); setTimeout(()=>$('#tc-monto').focus(),80); };
+  $('#av-luego').onclick=()=>{ AV.luego[t.id]=Date.now()+10*60000; $('#d-aviso').close(); setTimeout(revisarRecepcion, 500); };
+  if (!$('#d-aviso').open){ $('#d-aviso').showModal(); sonar(); }
+}
+function pasoDarTurno(t, c){
+  const p=S.pacientes.get(t.paciente_id), dias=c.prox.dias;
+  $('#av-n').textContent='paso 2';
+  $('#av-t').textContent='Ahora, el próximo turno de '+nombrePac(p);
+  $('#av-d').innerHTML=`En ${dias>=30?Math.round(dias/30)+(dias>=60?' meses':' mes'):dias/7+(dias>7?' semanas':' semana')} (desde el ${addDays(startDay(new Date()),dias).toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'numeric'})})${c.prox.dur?' · '+c.prox.dur+' min':''}${c.categoria?' · venía de '+esc(c.categoria):''}.`;
+  $('#av-pasos').innerHTML='';
+  $('#av-go').textContent='Dar turno';
+  $('#av-go').onclick=async ()=>{ $('#d-aviso').close(); if (c.prox.tarea) tareaDarTurno={ tarea:c.prox.tarea, cerrar:true };
+    await abrirTurno(null, { paciente:p, fecha:ymd(addDays(startDay(new Date()),dias)), prof:t.profesional_id||'', motivo:c.categoria?'Control / continúa '+c.categoria.toLowerCase():'' });
+    if (c.prox.dur) $('#t-dur').value=c.prox.dur; };
+  $('#av-luego').onclick=()=>{ $('#d-aviso').close(); toast('Queda en Pendientes → Turnos por dar.'); setTimeout(revisarRecepcion, 500); };
+  $('#d-aviso').showModal();
+}
+$('#d-aviso').addEventListener('cancel', e=>{ e.preventDefault(); $('#av-luego').click(); });
+$('#d-turno').addEventListener('close', ()=>{ if (AV.flujo && !$('#d-aviso').open){ const f=AV.flujo; setTimeout(()=>{ if(AV.flujo===f){ AV.flujo=null; revisarRecepcion(); } }, 1500); } });
+function iniciarAvisos(){
+  const ck=$('#cd-avisos'); if (ck){ ck.checked=avisosOn(); ck.onchange=()=>{ LS.set('rn_avisos_'+me.id, ck.checked?'1':'0'); if(ck.checked){ toast('Esta compu va a recibir los avisos de recepción.'); revisarRecepcion(); } }; }
+  if (AV.canal) return;
+  try{ AV.canal=sb.channel('recepcion').on('postgres_changes', { event:'UPDATE', schema:'public', table:'turnos' }, pl=>{ const n=pl.new||{}; if (n.sede_id===sedeId && n.estado==='atendido' && n.cierre && n.cierre.cobro==='pendiente') setTimeout(revisarRecepcion, 400); }).subscribe(); }catch(e){}
+  AV.timer=setInterval(revisarRecepcion, 30000);
+  setTimeout(revisarRecepcion, 1500);
 }
 
 // panel "Cerrar el día": turnos ya pasados sin cerrar, lo cobrado hoy y cuándo se trajo Benty por última vez
 async function pintarCierreDia(){
   const el=$('#cd-list'); if(!el) return;
+  iniciarAvisos();
+  let cob=[]; try{ cob=await q(sb.from('turnos').select('*').eq('sede_id', sedeId).eq('estado','atendido').gte('inicio', addDays(startDay(new Date()),-14).toISOString()).eq('cierre->>cobro','pendiente').order('fin')); }catch(e){}
   const desde=addDays(startDay(new Date()),-14).toISOString();
   let tur;
   try{ tur = await q(sb.from('turnos').select('*').eq('sede_id', sedeId).gte('inicio', desde).lt('fin', new Date().toISOString()).not('paciente_id','is',null).not('estado','in','(cancelado,ausente)').is('cierre', null).order('inicio')); }
@@ -2962,9 +3050,13 @@ async function pintarCierreDia(){
   if (perfil.rol==='profesional') tur=tur.filter(t=>t.profesional_id===perfil.profesional_id);
   const faltan=[...new Set(tur.map(t=>t.paciente_id).filter(id=>!S.pacientes.has(id)))];
   if (faltan.length){ try{ (await q(sb.from('pacientes').select('*').in('id', faltan))).forEach(p=>S.pacientes.set(p.id,p)); }catch(e){} }
-  S.cdTur=tur;
+  S.cdTur=tur.concat(cob);
+  const faltanC=[...new Set(cob.map(t=>t.paciente_id).filter(id=>!S.pacientes.has(id)))];
+  if (faltanC.length){ try{ (await q(sb.from('pacientes').select('*').in('id', faltanC))).forEach(p=>S.pacientes.set(p.id,p)); }catch(e){} }
+  const htmlCob = cob.length ? `<p class="hint" style="margin:0 0 4px;color:var(--bad)"><b>${cob.length} para cobrar</b> (el profesional ya terminó)</p>`+cob.map(t=>{ const a=new Date(t.inicio), c=t.cierre||{};
+      return `<div class="item" data-cd="${t.id}"><div class="t"><b>${esc(nombrePac(S.pacientes.get(t.paciente_id)))}</b><span>${esc(c.categoria||'')}${c.nota?' · '+esc(c.nota):''}</span></div><div class="acts"><button class="btn" data-a="cobrar" style="padding:5px 9px">Cobrar</button></div></div>`; }).join('') : '';
   const hoyS=ymd(new Date());
-  el.innerHTML = (tur.length ? `<p class="hint" style="margin:0 0 4px;color:var(--bad)"><b>${tur.length} ${tur.length===1?'turno':'turnos'} sin cerrar</b> (qué se hizo y qué se cobró)</p>`+tur.map(t=>{ const a=new Date(t.inicio), pr=profById(t.profesional_id);
+  el.innerHTML = htmlCob + (tur.length ? `<p class="hint" style="margin:0 0 4px;color:var(--bad)"><b>${tur.length} ${tur.length===1?'turno':'turnos'} sin cerrar</b> (qué se hizo y qué se cobró)</p>`+tur.map(t=>{ const a=new Date(t.inicio), pr=profById(t.profesional_id);
       return `<div class="item" data-cd="${t.id}"><div class="t"><b>${ymd(a)===hoyS?'Hoy':a.getDate()+'/'+(a.getMonth()+1)} ${hm(a)} ${esc(nombrePac(S.pacientes.get(t.paciente_id)))}</b><span>${esc(t.motivo||'')}${pr&&S.prof.length>1?' · '+esc(pr.nombre):''}</span></div><div class="acts"><button class="btn" data-a="cerrar" style="padding:5px 9px">Cerrar</button><button class="btn ghost" data-a="aus" style="padding:5px 9px" title="No vino">Faltó</button></div></div>`; }).join('')
     : '<p class="hint">Todos los turnos están cerrados ✓</p>');
   // pie: lo cargado hoy + Benty
@@ -2980,6 +3072,7 @@ $('#cd-list').addEventListener('click', async e=>{
   const b=e.target.closest('[data-a]'), it=e.target.closest('[data-cd]'); if(!b||!it) return;
   const t=(S.cdTur||[]).find(x=>x.id===it.dataset.cd); if(!t) return;
   if (b.dataset.a==='cerrar'){ await abrirTurno(t); $('#t-estado').value='atendido'; pintarCierreT(); setTimeout(()=>$('#tc-cat').value?$('#tc-monto').focus():$('#tc-cat').focus(),80); }
+  if (b.dataset.a==='cobrar'){ AV.flujo={ id:t.id, t }; await abrirTurno(t); $('#t-estado').value='atendido'; pintarCierreT(); setTimeout(()=>$('#tc-monto').focus(),80); return; }
   if (b.dataset.a==='aus'){ try{ await q(sb.from('turnos').update({ estado:'ausente' }).eq('id', t.id)); toast('Marcado como ausente.'); if(vista==='agenda') pintarAgenda(); else pintarCierreDia(); }catch(err){ toast(errMsg(err), true); } }
 });
 $('#cd-egr').onclick=()=>abrirMov('egreso');

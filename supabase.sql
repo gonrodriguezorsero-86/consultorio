@@ -644,3 +644,11 @@ drop policy if exists benty_sync on public.config;
 create policy benty_sync on public.config for all to authenticated
   using (public.es_personal() and clave like 'benty\_%') with check (public.es_personal() and clave like 'benty\_%');
 select 'etapa 8 lista' as estado;
+
+-- Etapa 9 · Avisos a recepción en tiempo real (el profesional marca "Terminé" y a la secretaria le aparece el aviso para cobrar)
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='turnos') then
+    alter publication supabase_realtime add table public.turnos;
+  end if;
+end $$;
+select 'etapa 9 lista' as estado;
