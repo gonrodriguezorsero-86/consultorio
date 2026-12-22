@@ -299,6 +299,7 @@ body.has-full{overflow:hidden}
       <button role="tab" data-v="ajustes" aria-selected="false">Ajustes</button>
     </nav>
     <span class="sp"></span>
+    <button class="btn ghost" id="rx-chip" style="border-color:var(--bad);color:var(--bad)" hidden></button>
     <button class="btn acc" id="b-nuevo">+ Turno</button>
   </header>
   <main>
@@ -503,6 +504,8 @@ body.has-full{overflow:hidden}
         </div>
         <div class="card" style="display:flex;flex-direction:column;gap:10px" id="rx-card" hidden>
           <h3>Radiografías de HandyDentist</h3>
+          <div id="rx-auto" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"></div>
+          <h3>Pasar las anteriores a mano</h3>
           <p class="hint">Elegí la carpeta <b>D:\HandyDentist</b> de la compu del sensor. Las radiografías se suman a la ficha de cada paciente y a su historia clínica. Las que ya pasaste no se repiten, así que podés hacerlo cada tanto para traer las nuevas.</p>
           <input type="file" id="rx-dir" webkitdirectory directory multiple>
           <div id="rx-prev"></div>
@@ -727,6 +730,7 @@ body.has-full{overflow:hidden}
   <p class="hint" id="mv-hint"></p>
   <div class="dacts"><button type="button" class="btn ghost" id="mv-cancel">Cancelar</button><button class="btn">Guardar</button></div>
 </form></dialog>
+<dialog id="d-rx"></dialog>
 <dialog id="d-aviso"><div style="display:flex;flex-direction:column;gap:10px;min-width:min(420px,86vw)">
   <p class="hint" style="margin:0">🔔 Recepción · <span id="av-n"></span></p>
   <h2 id="av-t" style="margin:0"></h2>
@@ -815,13 +819,14 @@ function errMsg(e){
 /* ---------- conexión ---------- */
 let conn = (CFG && CFG.url && CFG.key) ? {url:CFG.url, key:CFG.key} : LS.get('rn_conn', null);
 let sb = null, me = null, perfil = null;
+let rxAuto = null, rxTurno = 0;
 const S = { prof:[], cfg:{}, tpl:{}, pacientes:new Map(), turnos:[], lab:[], personal:[], pend:[] };
 
 function conectar(){
   // La sesión vive solo mientras la ventana está abierta: al cerrarla hay que volver a ingresar.
   try{ Object.keys(localStorage).filter(k=>/^sb-.*-auth-token/.test(k)).forEach(k=>localStorage.removeItem(k)); }catch(e){}
   sb = createClient(conn.url, conn.key, { auth:{ persistSession:true, autoRefreshToken:true, storage: window.sessionStorage } });
-  sb.auth.onAuthStateChange((ev, ses) => { if (ev==='SIGNED_OUT') { me=null; show('#v-login'); } });
+  sb.auth.onAuthStateChange((ev, ses) => { if (ev==='SIGNED_OUT') { me=null; if(rxAuto){ rxAuto.cerrar(); rxAuto=null; } show('#v-login'); } });
 }
 $('#s-ok').onclick = async () => {
   let url=$('#s-url').value.trim().replace(/\/(rest|auth)\/v1.*$/,'').replace(/\/+$/,''); if(/^[a-z0-9]{20}$/.test(url)) url='https://'+url+'.supabase.co'; const key=$('#s-key').value.trim();
@@ -860,6 +865,7 @@ async function entrar(){
   if (!data || !data.activo){ show('#v-pend'); return; }
   perfil = data; show('#v-app');
   await cargarBase();
+  rxAutomaticas();
   if (location.hash==='#copia-benty'){ irA('agenda'); avisarBentyListo(); return; }
   irA(LS.get('rn_tab','agenda'));
 }
@@ -916,7 +922,7 @@ function aplicarSede(){
   S.pacientes = new Map(); cumplesCache = null;
   pintarProfSelects();
 }
-$('#h-sede-sel').onchange = e => { sedeId = e.target.value; aplicarSede(); irA(vista); };
+$('#h-sede-sel').onchange = e => { sedeId = e.target.value; aplicarSede(); rxAutomaticas(); irA(vista); };
 async function cargarPacientes(){
   const all=[]; let from=0;
   while(true){ const page = await q(sb.from('pacientes').select('*').eq('sede_id', sedeId).order('apellido').range(from, from+999)); all.push(...page); if (page.length<1000) break; from+=1000; }
@@ -2689,6 +2695,14 @@ async function iniciar(){
 if (conn) conectar();
 iniciar();
 /* ---------- RADIOGRAFÍAS DE HANDYDENTIST ---------- */
+// automáticas (handy-auto.js): solo trabajan en la compu donde se activaron, y siempre sobre la sede con la que se activaron
+async function rxAutomaticas(){
+  const n=++rxTurno; if(rxAuto){ rxAuto.cerrar(); rxAuto=null; }
+  try{ const H=await import('./handy-auto.js'); if(n!==rxTurno||!me) return;
+    rxAuto=H.montarHandy({ sb, sedeId, sedeNombre:S.cfg.sede||'', sqlJs, clave:claveNom, esc, toast, errMsg, chip:$('#rx-chip'), caja:$('#rx-auto'), dialogo:$('#d-rx'),
+      alSumar:ids=>{ if($('#d-ficha').open && fiPac && ids.includes(fiPac.id)){ if(fiTab==='arch') pintarArchivos(); else contarArchivos(); if(fiTab==='evo') pintarEvos(); } } });
+  }catch(e){ console.warn('Radiografías automáticas:', e); }
+}
 const RX={};
 function cargarScript(src){ return new Promise((ok,mal)=>{ const x=document.createElement('script'); x.src=src; x.onload=ok; x.onerror=()=>mal(new Error('No se pudo cargar '+src)); document.head.appendChild(x); }); }
 async function sqlJs(){ if(window.__SQL) return window.__SQL; const B='https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.2/'; if(!window.initSqlJs) await cargarScript(B+'sql-wasm.js'); return window.__SQL=await window.initSqlJs({ locateFile:f=>B+f }); }
