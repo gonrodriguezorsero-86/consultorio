@@ -1,7 +1,7 @@
 // Respaldos automáticos: tarjeta de Ajustes y aviso arriba si dejan de funcionar. Solo para administradores.
 // La copia la hace la función "respaldo" de Supabase sola, aunque la app esté cerrada.
 const HORAS_AVISO = 48;
-const fecha = s => new Date(s).toLocaleString('es-AR', { day:'numeric', month:'long', hour:'2-digit', minute:'2-digit' });
+const fecha = s => new Date(s).toLocaleString('es-AR', { day:'numeric', month:'long', hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
 const viejo = s => !s || Date.now()-new Date(s).getTime() > HORAS_AVISO*3600e3;
 
 async function estado(sb){ const { data, error } = await sb.rpc('respaldo_estado'); if (error) throw error; return data; }
