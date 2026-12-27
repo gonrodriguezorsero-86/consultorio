@@ -34,6 +34,23 @@ Reglas:
 Respondé SOLO con JSON válido, sin texto extra, con esta forma:
 {"vista":"frontal|oclusal superior|oclusal inferior|lateral derecha|lateral izquierda|radiografía|otra","calidad":"buena|regular|mala","hallazgos":[{"diente":"16","tipo":"caries","caras":["O"],"modo":"r","descripcion":"lesión oscura en fosa central","confianza":0.7}],"observaciones":"texto corto"}`;
 
+// Pide la respuesta a Claude y devuelve el JSON que contestó, o corta con [código, mensaje].
+// max_tokens incluye lo que el modelo piensa antes de contestar: con poco margen la respuesta llega cortada.
+async function pedir(content: unknown[], extra: Record<string, unknown> = {}): Promise<any> {
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODELO, max_tokens: 16000, messages: [{ role: "user", content }], ...extra }),
+  });
+  const j = await r.json();
+  if (!r.ok) throw [502, "La IA respondió con un error: " + (j?.error?.message || r.status)];
+  if (j.stop_reason === "refusal") throw [502, "La IA no quiso analizar esta foto. Probá con otra."];
+  const txt = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
+  const m = txt.match(/\{[\s\S]*\}/);
+  try { return JSON.parse(m ? m[0] : txt); } catch (_) { throw [502, "No pude leer la respuesta de la IA. Probá con otra foto."]; }
+}
+const imagen = (data: string, media_type = "image/jpeg") => ({ type: "image", source: { type: "base64", media_type, data } });
+
 async function usuario(req: Request) {
   const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (!jwt) throw [401, "Falta la sesión."];
@@ -51,26 +68,20 @@ export async function handler(req: Request): Promise<Response> {
     await usuario(req);
     const b = await req.json().catch(() => ({}));
     if (!API_KEY) return json({ error: "Falta activar la IA: hay que cargar la clave ANTHROPIC_API_KEY en Supabase (Edge Functions → Secrets)." }, 503);
+    if (b.accion === "sonrisa") { // diseño de sonrisa: el pedido lo arma sonrisa/motor.js
+      const fotos: string[] = Array.isArray(b.imagenes) ? b.imagenes.map(String) : [];
+      const pedido = String(b.pedido || "");
+      if (!pedido || pedido.length > 20_000) return json({ error: "El pedido a la IA no es válido." }, 400);
+      if (!fotos.length || fotos.length > 6 || fotos.some((f) => !f || f.length > 7_000_000)) return json({ error: "Las fotos no llegaron o son demasiado grandes." }, 400);
+      return json(await pedir([...fotos.map((f) => imagen(f)), { type: "text", text: pedido }], { output_config: { effort: "medium" } }));
+    }
     const img = String(b.imagen || "");
     if (!img || img.length > 7_000_000) return json({ error: "La foto no llegó o es demasiado grande." }, 400);
     const media = ["image/jpeg", "image/png", "image/webp"].includes(b.media_type) ? b.media_type : "image/jpeg";
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({
-        model: MODELO, max_tokens: 1500, system: SISTEMA,
-        messages: [{ role: "user", content: [
-          { type: "image", source: { type: "base64", media_type: media, data: img } },
-          { type: "text", text: `Dentición: ${b.denticion === "nino" ? "temporaria (niño)" : "permanente (adulto)"}. Analizá la foto y devolvé el JSON.` },
-        ] }],
-      }),
-    });
-    const j = await r.json();
-    if (!r.ok) return json({ error: "La IA respondió con un error: " + (j?.error?.message || r.status) }, 502);
-    const txt = (j.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("");
-    const m = txt.match(/\{[\s\S]*\}/);
-    let out: any = {};
-    try { out = JSON.parse(m ? m[0] : txt); } catch (_) { return json({ error: "No pude leer la respuesta de la IA. Probá con otra foto." }, 502); }
+    const out = await pedir([
+      imagen(img, media),
+      { type: "text", text: `Dentición: ${b.denticion === "nino" ? "temporaria (niño)" : "permanente (adulto)"}. Analizá la foto y devolvé el JSON.` },
+    ], { system: SISTEMA });
     out.hallazgos = Array.isArray(out.hallazgos) ? out.hallazgos.slice(0, 40).map((h: any) => ({
       diente: h.diente == null ? null : String(h.diente), tipo: String(h.tipo || ""), caras: Array.isArray(h.caras) ? h.caras.map(String) : [],
       modo: h.modo === "r" ? "r" : h.modo === "e" ? "e" : undefined, descripcion: String(h.descripcion || "").slice(0, 300), confianza: Math.max(0, Math.min(1, +h.confianza || 0)),

@@ -132,6 +132,12 @@ dialog.ficha[open]{display:flex}
 .fi-tabs button{border:0;background:transparent;padding:8px 14px;border-bottom:2px solid transparent;cursor:pointer;color:var(--mut);font-weight:600}
 .fi-tabs button.on{color:var(--ink);border-bottom-color:var(--acc)}
 .fi-body{flex:1;overflow:auto;padding:12px 18px 18px}
+.fi-body.son{padding:0;overflow:hidden;display:flex;min-height:0}
+#fi-son{flex:1;min-width:0;display:flex;flex-direction:column}
+.son-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 18px;border-top:1px solid var(--line)}.son-bar select{width:auto;max-width:100%}
+.son-bar .bad{color:var(--bad);font-weight:600}
+.son-m{flex:1;min-height:0}.son-m iframe{width:100%;height:100%;border:0;display:block}
+@media(max-width:700px){.fi-tabs{overflow-x:auto}.fi-tabs button{flex:none}}
 .odo-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .tool{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 9px;font-size:13px;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .tool.on{border-color:var(--ink);background:var(--ink);color:#fff}
@@ -608,7 +614,7 @@ body.has-full{overflow:hidden}
     <button type="button" class="btn ghost" id="fi-turno">+ Turno</button>
     <button type="button" class="btn" id="fi-close">Cerrar</button>
   </div>
-  <div class="fi-tabs" id="fi-tabs"><button data-t="odo" class="on">Odontograma</button><button data-t="evo">Historia clínica</button><button data-t="plan">Plan y pagos</button><button data-t="arch">Fotos y escaneos <span id="fi-narch" class="hint"></span></button><button data-t="hist">Turnos</button></div>
+  <div class="fi-tabs" id="fi-tabs"><button data-t="odo" class="on">Odontograma</button><button data-t="evo">Historia clínica</button><button data-t="plan">Plan y pagos</button><button data-t="arch">Fotos y escaneos <span id="fi-narch" class="hint"></span></button><button data-t="son">Diseño de sonrisa</button><button data-t="hist">Turnos</button></div>
   <div class="fi-body">
     <section id="fi-odo">
       <div class="odo-bar">
@@ -654,6 +660,7 @@ body.has-full{overflow:hidden}
       </div>
       <div class="arch-grid" id="ar-list"></div>
     </section>
+    <section id="fi-son" hidden></section>
     <section id="fi-hist" hidden><div id="fi-hlist"></div></section>
   </div>
 </dialog>
@@ -788,6 +795,7 @@ import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js
 import CFG from './config.js';
 import * as ODO from './odontograma.js';
 import * as EST from './estratificacion.js';
+import { montarSonrisa, MIME_SONRISA } from './sonrisa.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -1563,20 +1571,42 @@ function pintarFichaHead(){
   $('#fi-wa').hidden=!p.telefono;
 }
 async function abrirFicha(p, tab){
-  if (!p) return; fiPac=p; odoSel=null; odoCargado=false;
+  if (!p) return; if (son){ son.guardar(); soltarSonrisa(); } fiPac=p; odoSel=null; odoCargado=false;
   pintarFichaHead(); $('#odo-txt').value=''; $('#odo-prev').innerHTML=''; $('#odo-est').textContent='';
   $('#d-ficha').showModal(); fichaTab(tab||fiTab||'odo');
   cargarOdo(); contarArchivos();
 }
-function fichaTab(t){ fiTab=t; $$('#fi-tabs button').forEach(b=>b.classList.toggle('on', b.dataset.t===t)); ['odo','evo','plan','arch','hist'].forEach(x=>$('#fi-'+x).hidden = x!==t);
+function fichaTab(t){ fiTab=t; $$('#fi-tabs button').forEach(b=>b.classList.toggle('on', b.dataset.t===t)); ['odo','evo','plan','arch','son','hist'].forEach(x=>$('#fi-'+x).hidden = x!==t);
+  $('#d-ficha .fi-body').classList.toggle('son', t==='son'); if (t==='son') abrirSonrisa(); else if (son) son.guardar();
   if (t==='arch') pintarArchivos(); if (t==='hist') pintarFichaHist(); if (t==='evo') pintarEvos(); if (t==='plan') pintarPlanes(); }
 $('#fi-tabs').addEventListener('click', e=>{ const b=e.target.closest('button[data-t]'); if(b) fichaTab(b.dataset.t); });
-$('#fi-close').onclick=()=>{ guardarOdoYa(); $('#d-ficha').close(); };
-$('#d-ficha').addEventListener('cancel', ()=>guardarOdoYa());
+/* diseño de sonrisa: se arma al abrir la pestaña y se guarda solo */
+let son=null, sonAviso=false;
+function abrirSonrisa(){
+  if (son) return; const p=fiPac; sonAviso=false;
+  son = montarSonrisa({ sb, contenedor:$('#fi-son'), paciente:p, sede:p.sede_id||sedeId, errMsg, toast, subirFoto: f=>subirSonrisa(p, f) });
+}
+async function subirSonrisa(p, f){
+  const sede=p.sede_id||sedeId, ruta=`${sede}/${p.id}/${Date.now()}-${Math.random().toString(36).slice(2,6)}-diseno-sonrisa.jpg`;
+  const { error } = await sb.storage.from('pacientes').upload(ruta, f, { contentType:f.type, upsert:false }); if (error) throw error;
+  await q(sb.from('archivos').insert({ sede_id:sede, paciente_id:p.id, tipo:'foto', nombre:f.name, ruta, tamano:f.size, mime:f.type }));
+  if (fiPac && fiPac.id===p.id) contarArchivos();
+}
+function soltarSonrisa(){ if (son){ son.desmontar(); son=null; } }
+// cierra la ficha cuando el diseño quedó guardado; si no se pudo guardar, avisa y el segundo intento cierra igual
+async function cerrarFicha(){
+  guardarOdoYa(); const s=son;
+  if (s && s.pendiente() && !sonAviso && !await s.guardar()){ sonAviso=true; if(fiTab!=='son') fichaTab('son'); s.avisar('No se pudo guardar. Revisá la conexión: si cerrás otra vez, se pierden los últimos cambios.'); return false; }
+  if (s===son) $('#d-ficha').close(); return true;
+}
+$('#fi-close').onclick=cerrarFicha;
+$('#d-ficha').addEventListener('cancel', e=>{ if (e.target===$('#d-ficha')){ e.preventDefault(); cerrarFicha(); } });
+$('#d-ficha').addEventListener('close', e=>{ if (e.target===$('#d-ficha')) soltarSonrisa(); });
+addEventListener('beforeunload', e=>{ if (son && son.pendiente()){ son.guardar(); e.preventDefault(); } });
 $('#fi-edit').onclick=()=>abrirPaciente(fiPac);
 $('#pa-ficha').onclick=()=>{ const p=paEdit; $('#d-pac').close(); abrirFicha(p); };
 $('#fi-wa').onclick=()=>abrirWa(fiPac, 'Hola '+(fiPac.nombre||'')+'! ');
-$('#fi-turno').onclick=()=>{ const p=fiPac; guardarOdoYa(); $('#d-ficha').close(); abrirTurno(null,{ paciente:p, fecha:ymd(new Date()) }); };
+$('#fi-turno').onclick=async()=>{ const p=fiPac; if(!await cerrarFicha()) return; abrirTurno(null,{ paciente:p, fecha:ymd(new Date()) }); };
 async function pintarFichaHist(){
   const el=$('#fi-hlist'); el.innerHTML='<p class="hint">Cargando…</p>';
   try{ const tur=await q(sb.from('turnos').select('*').eq('paciente_id', fiPac.id).order('inicio',{ascending:false}).limit(100));
@@ -1666,11 +1696,11 @@ $('#odo-int').onclick=interpretarOdo;
 const EXT_ESC=['stl','ply','obj','zip','dcm'], esImg = n => /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(n);
 const extDe = n => (n.split('.').pop()||'').toLowerCase();
 const kb = b => b>1048576 ? (b/1048576).toFixed(1)+' MB' : Math.max(1,Math.round(b/1024))+' KB';
-async function contarArchivos(){ try{ const { count } = await sb.from('archivos').select('id',{count:'exact', head:true}).eq('paciente_id', fiPac.id); $('#fi-narch').textContent = count ? '('+count+')' : ''; }catch(e){} }
+async function contarArchivos(){ try{ const { count } = await sb.from('archivos').select('id',{count:'exact', head:true}).eq('paciente_id', fiPac.id).neq('mime', MIME_SONRISA); $('#fi-narch').textContent = count ? '('+count+')' : ''; }catch(e){} }
 async function pintarArchivos(){
   const el=$('#ar-list'); el.innerHTML='<p class="hint">Cargando…</p>';
   try{
-    S.arch = await q(sb.from('archivos').select('*').eq('paciente_id', fiPac.id).order('creado',{ascending:false}));
+    S.arch = await q(sb.from('archivos').select('*').eq('paciente_id', fiPac.id).neq('mime', MIME_SONRISA).order('creado',{ascending:false}));
     const fotos = S.arch.filter(a=>a.tipo==='foto'||a.tipo==='rx');
     let urls={};
     if (fotos.length){ const { data } = await sb.storage.from('pacientes').createSignedUrls(fotos.map(a=>a.ruta), 3600); (data||[]).forEach(x=>{ if(x.signedUrl) urls[x.path]=x.signedUrl; }); }
