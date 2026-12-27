@@ -652,3 +652,94 @@ do $$ begin
   end if;
 end $$;
 select 'etapa 9 lista' as estado;
+
+-- Etapa 10 · Controles de 6 meses vencidos, lista de espera y huecos de la agenda
+-- Se puede correr varias veces.
+create table if not exists public.lista_espera (
+  id uuid primary key default gen_random_uuid(),
+  sede_id text not null references public.sedes(id),
+  paciente_id uuid not null references public.pacientes(id) on delete cascade,
+  profesional_id uuid references public.profesionales(id) on delete set null,  -- vacío = cualquiera
+  motivo text not null default '',
+  duracion int not null default 30 check (duracion > 0),
+  dias int[] not null default '{}',        -- 0 = domingo; vacío = cualquier día
+  desde text,                              -- 'HH:MM'
+  hasta text,
+  sirve_hasta date,
+  urgente boolean not null default false,
+  nota text not null default '',
+  ofrecido_en timestamptz,
+  ofrecido_txt text not null default '',
+  activa boolean not null default true,
+  turno_id uuid references public.turnos(id) on delete set null,
+  creado_por uuid default auth.uid(),
+  creado timestamptz not null default now(),
+  actualizado timestamptz not null default now()
+);
+create index if not exists lista_espera_sede on public.lista_espera (sede_id) where activa;
+create index if not exists lista_espera_pac on public.lista_espera (paciente_id) where activa;
+
+-- a quién ya se le avisó del control, a quién más adelante y a quién no
+create table if not exists public.control_avisos (
+  paciente_id uuid primary key references public.pacientes(id) on delete cascade,
+  sede_id text not null references public.sedes(id),
+  avisado_en timestamptz,
+  posponer_hasta date,
+  nunca boolean not null default false,
+  actualizado timestamptz not null default now()
+);
+
+do $$ declare t text; begin
+  foreach t in array array['lista_espera','control_avisos'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists por_sede on public.%I', t);
+    execute format('create policy por_sede on public.%I for all to authenticated using (public.puede_sede(sede_id)) with check (public.puede_sede(sede_id))', t);
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
+    execute format('drop trigger if exists %I on public.%I', t || '_actualizado', t);
+    execute format('create trigger %I before update on public.%I for each row execute function public.marcar_actualizado()', t || '_actualizado', t);
+  end loop;
+end $$;
+
+-- turnos cancelados que no hace falta cubrir
+alter table public.turnos add column if not exists no_cubrir boolean not null default false;
+
+-- Pacientes de la sede con el control vencido. Mira la agenda de todos los profesionales (un profesional solo ve la suya),
+-- para no avisarle a quien ya vino o ya tiene turno con otro. Visita = turno pasado que no se canceló ni faltó, o una evolución.
+create or replace function public.controles_vencidos(p_sede text, p_meses int default 6)
+returns table (paciente_id uuid, ultima date, profesional_id uuid, avisado_en timestamptz, posponer_hasta date, nunca boolean)
+language sql stable security definer set search_path = public as $$
+  with hoy as (select (now() at time zone 'America/Argentina/Buenos_Aires')::date as d),
+  visitas as (
+    select t.paciente_id, (t.inicio at time zone 'America/Argentina/Buenos_Aires')::date as f, t.profesional_id
+    from public.turnos t where t.sede_id = p_sede and t.paciente_id is not null and t.inicio < now() and t.estado not in ('cancelado','ausente')
+    union all
+    select e.paciente_id, e.fecha, e.profesional_id from public.evoluciones e, hoy where e.sede_id = p_sede and e.fecha <= hoy.d
+  ),
+  ult as (select distinct on (v.paciente_id) v.paciente_id, v.f, v.profesional_id from visitas v order by v.paciente_id, v.f desc, v.profesional_id nulls last)
+  select u.paciente_id, u.f, u.profesional_id,
+         case when a.actualizado::date >= u.f then a.avisado_en end,
+         case when a.actualizado::date >= u.f then a.posponer_hasta end,
+         coalesce(a.nunca, false)
+  from ult u
+  join public.pacientes p on p.id = u.paciente_id and p.activo and p.sede_id = p_sede
+  left join public.control_avisos a on a.paciente_id = u.paciente_id
+  cross join hoy
+  where public.puede_sede(p_sede)
+    and u.f <= (hoy.d - make_interval(months => p_meses))::date
+    -- ya tiene turno, o faltó/canceló hace poco (está en "Para reprogramar")
+    and not exists (select 1 from public.turnos t where t.paciente_id = u.paciente_id
+      and ((t.inicio >= now() and t.estado <> 'cancelado') or (t.inicio >= now() - interval '30 days' and t.estado in ('ausente','cancelado'))))
+    -- ya está en "Turnos por dar" o en la lista de espera
+    and not exists (select 1 from public.tareas x where x.paciente_id = u.paciente_id and x.tipo = 'turno' and not x.hecho)
+    and not exists (select 1 from public.lista_espera l, hoy h2 where l.paciente_id = u.paciente_id and l.activa and coalesce(l.sirve_hasta, h2.d) >= h2.d);
+$$;
+revoke all on function public.controles_vencidos(text, int) from public, anon;
+grant execute on function public.controles_vencidos(text, int) to authenticated;
+
+-- mensaje para ofrecer un hueco (se cambia en Ajustes)
+update public.config set valor = valor || jsonb_build_object('hueco',
+  'Hola {nombre}! Te escribimos de RN Odontología: se liberó un turno el {dia} a las {hora} con {profesional}. ¿Lo querés? Avisanos cuanto antes, porque se lo damos al primero que confirma.')
+where clave = 'plantillas' and not (valor ? 'hueco');
+notify pgrst, 'reload schema';
+select 'etapa 10 lista' as estado, (select count(*) from public.lista_espera) as en_espera;
