@@ -29,7 +29,8 @@ const SUBIDA = "https://www.googleapis.com/upload/drive/v3/files";
 const HORA_COPIA = 3;            // hora argentina desde la que se hace la copia del día
 const DIAS_DIARIAS = 35;         // se guardan todas las de los últimos 35 días y la primera de cada mes
 const MAX_INTENTOS = 6;          // por día, para la copia de la base
-const LOTE_MS = 60_000, LOTE_BYTES = 60 * 1048576, LOTE_ARCHIVOS = 100;
+const LOTE_MS = 80_000, LOTE_BYTES = 60 * 1048576, LOTE_ARCHIVOS = 100;
+const A_LA_VEZ = 6, GRANDE = 8 * 1048576; // los archivos grandes van de a uno, para no pasarse de memoria
 // Claves de Google: no salen de la base. Si hay que recuperar, se vuelve a conectar Google.
 const SIN_COPIAR = ["google_cuentas", "google_estado", "respaldo_config"];
 
@@ -218,9 +219,8 @@ export const nombreEnDrive = (bucket: string, ruta: string, etag: string) => eta
 async function copiarArchivos(sql: Sql, at: string, c: Config) {
   const pend = await sql`select * from public.respaldo_pendientes() where not en_espera limit ${LOTE_ARCHIVOS}`;
   const t0 = Date.now();
-  let bytes = 0, copiados = 0;
-  for (const o of pend) {
-    if (copiados && (Date.now() - t0 > LOTE_MS || bytes + Number(o.bytes) > LOTE_BYTES)) break;
+  let bytes = 0;
+  const copiar = async (o: (typeof pend)[number]) => {
     try {
       const { data, error } = await db.storage.from(o.bucket).download(o.ruta);
       if (error) throw new Err(502, "No se pudo leer de Supabase: " + error.message);
@@ -230,7 +230,6 @@ async function copiarArchivos(sql: Sql, at: string, c: Config) {
       await sql`insert into public.respaldo_archivos (bucket, ruta, etag, drive_id, bytes, copiado_en)
         values (${o.bucket}, ${o.ruta}, ${o.etag}, ${f.id}, ${datos.length}, now())
         on conflict (bucket, ruta, etag) do update set drive_id = excluded.drive_id, bytes = excluded.bytes, copiado_en = now(), error = null`;
-      bytes += datos.length;
     } catch (e) {
       const st = (e as Err).status;
       if (st === 507 || st === 401 || st === 403 || st === 429) throw e; // problema de la cuenta, no del archivo
@@ -238,7 +237,16 @@ async function copiarArchivos(sql: Sql, at: string, c: Config) {
         values (${o.bucket}, ${o.ruta}, ${o.etag}, ${(e as Error).message}, now())
         on conflict (bucket, ruta, etag) do update set error = excluded.error, intentado_en = now()`;
     }
-    copiados++;
+  };
+  for (let i = 0; i < pend.length;) {
+    const grupo = [pend[i++]];
+    while (i < pend.length && grupo.length < A_LA_VEZ && Number(grupo[0].bytes) < GRANDE && Number(pend[i].bytes) < GRANDE) grupo.push(pend[i++]);
+    const pesa = grupo.reduce((s, o) => s + Number(o.bytes), 0);
+    if (bytes && (Date.now() - t0 > LOTE_MS || bytes + pesa > LOTE_BYTES)) break;
+    bytes += pesa;
+    // espera a todo el grupo aunque uno falle, así no queda nada copiando por atrás
+    const mal = (await Promise.allSettled(grupo.map(copiar))).find((x) => x.status === "rejected");
+    if (mal) throw (mal as PromiseRejectedResult).reason;
   }
 }
 
