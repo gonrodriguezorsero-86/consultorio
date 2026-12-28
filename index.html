@@ -1246,6 +1246,7 @@ $('#f-turno').onsubmit = async e=>{
   const row={ sede_id:sedeId, paciente_id:tPac?tPac.id:null, profesional_id:$('#t-prof').value||null, inicio:ini.toISOString(), fin:fin.toISOString(), motivo:$('#t-motivo').value.trim(), estado:$('#t-estado').value, notas:$('#t-notas').value.trim(), sillon:$('#t-sillon').value };
   if (!row.paciente_id && !row.motivo){ toast('Elegí un paciente o escribí un motivo (por ejemplo "Bloqueado").', true); return; }
   if (row.estado==='atendido' && row.paciente_id && TC.ok && !$('#tc-cat').value){ toast('Falta elegir qué tratamiento se hizo.', true); $('#tc-cat').focus(); return; }
+  if (row.paciente_id && borraCobro()){ toast('Solo un administrador puede borrar un cobro. Dejá el importe que estaba o corregilo.', true); $('#tc-monto').focus(); return; }
   if (row.paciente_id && faltaCobro()){ toast('Cargá cuánto cobró o marcá "No paga hoy".', true); $('#tc-monto').focus(); return; }
   const lr = labParaTurno(row);
   if (lr && lr.nivel!=='ok' && row.estado==='confirmado' && (!tEdit || tEdit.estado!=='confirmado') && $('#t-save').dataset.lab!=='1'){ $('#t-save').dataset.lab='1'; $('#t-save').textContent='Confirmar igual'; toast('El trabajo de laboratorio todavía no está. Tocá "Confirmar igual" si ya lo revisaste.', true); return; }
@@ -1680,7 +1681,7 @@ async function pintarArchivos(){
     el.innerHTML = S.arch.length ? S.arch.map(a=>{ const u=urls[a.ruta], img=(a.tipo==='foto'||a.tipo==='rx')&&u&&esImg(a.nombre);
       return `<div class="arch" data-id="${a.id}"><div class="th" data-a="ver" style="${img?`background-image:url('${u}')`:''}">${img?'':esc(extDe(a.nombre).toUpperCase()||'?')}</div>
         <div class="in"><b title="${esc(a.nombre)}">${esc(a.nombre)}</b><span class="hint">${{foto:'Foto',rx:'Radiografía',escaneo:'Escaneo',documento:'Documento',otro:'Archivo'}[a.tipo]} · ${kb(a.tamano)} · ${new Date(a.creado).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'})}</span>
-        <div class="ac"><button class="btn ghost" data-a="ver">${a.tipo==='escaneo'&&['stl','ply','obj','zip'].includes(extDe(a.nombre))?'Ver 3D':'Abrir'}</button>${a.tipo==='foto'&&esImg(a.nombre)?'<button class="btn ghost" data-a="ia">IA</button>':''}<button class="btn ghost" data-a="del">Borrar</button></div></div></div>`; }).join('')
+        <div class="ac"><button class="btn ghost" data-a="ver">${a.tipo==='escaneo'&&['stl','ply','obj','zip'].includes(extDe(a.nombre))?'Ver 3D':'Abrir'}</button>${a.tipo==='foto'&&esImg(a.nombre)?'<button class="btn ghost" data-a="ia">IA</button>':''}${perfil.rol==='admin'?'<button class="btn ghost" data-a="del">Borrar</button>':''}</div></div></div>`; }).join('')
       : '<p class="hint">Todavía no hay fotos ni escaneos de este paciente.</p>';
     $('#fi-narch').textContent = S.arch.length ? '('+S.arch.length+')' : '';
   }catch(e){ el.innerHTML='<p class="hint">'+esc(errMsg(e))+'</p>'; }
@@ -1840,7 +1841,7 @@ function abrirEvo(e){
   const c = d.carilla || {}; f.car_tipo.value = c.tipo || 'Directa de resina'; f.car_prep.value = c.preparacion || 'Sin preparación'; f.car_cemento.value = c.cemento||''; f.car_color.value = c.color_final||'';
   evCapas = (d.capas||[]).map(x=>({...x})); evDibujo = d.dibujo || null;
   $('#ev-lz-on').checked = !!(d.dibujo && ((d.dibujo.trazos||[]).length || (d.dibujo.textos||[]).length));
-  $('#ev-odo').checked = !e; $('#ev-del').hidden=!e; $('#ev-del').dataset.c=''; $('#ev-del').textContent='Borrar';
+  $('#ev-odo').checked = !e; $('#ev-del').hidden=!e||perfil.rol!=='admin'; $('#ev-del').dataset.c=''; $('#ev-del').textContent='Borrar';
   $('#ev-caras').innerHTML=''; $('#ev-capas').innerHTML='';
   $('#d-evo').showModal(); modoEvo();
 }
@@ -2982,6 +2983,8 @@ $('#tc-gasto').addEventListener('input', pintarCierreT);
 $('#t-prof').addEventListener('change', ()=>{ if(!TC.pago) $('#tc-prof').value=$('#t-prof').value; });
 $('#t-termine').onclick=()=>{ $('#t-estado').value='atendido'; pintarCierreT(); setTimeout(()=>($('#tc-cat').value?$('#tc-prox'):$('#tc-cat')).focus(),50); };
 // valida antes de guardar: recepción tiene que cargar el cobro o marcar que no paga
+// dejar en cero un cobro ya cargado lo borra: solo administradores (Etapa 13)
+function borraCobro(){ return perfil.rol!=='admin' && TC.ok && !!TC.pago && $('#t-estado').value==='atendido' && !(Math.round(+$('#tc-monto').value||0)>0); }
 function faltaCobro(){ return esRecepcion() && TC.ok && $('#t-estado').value==='atendido' && !(+$('#tc-monto').value>0) && !$('#tc-nopaga').checked && !TC.pago; }
 async function guardarCierre(id, row){
   if (!id || !row.paciente_id || row.estado!=='atendido' || !TC.ok) return;

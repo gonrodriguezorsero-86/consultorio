@@ -651,6 +651,22 @@ drop policy if exists borrar_solo_admin on public.pacientes;
 create policy borrar_solo_admin on public.pacientes as restrictive for delete to authenticated using (public.es_admin());
 select 'etapa 12 lista' as estado;
 
+-- Etapa 13 · Solo los administradores pueden borrar evoluciones, fotos y archivos, y pagos (planes y turnos siguen como estaban)
+-- Los diseños de sonrisa (mime application/x-rn-sonrisa) quedan afuera: la herramienta reemplaza sus propios archivos al guardar.
+drop policy if exists borrar_solo_admin on public.evoluciones;
+create policy borrar_solo_admin on public.evoluciones as restrictive for delete to authenticated using (public.es_admin());
+drop policy if exists borrar_solo_admin on public.pagos;
+create policy borrar_solo_admin on public.pagos as restrictive for delete to authenticated using (public.es_admin());
+drop policy if exists borrar_solo_admin on public.archivos;
+create policy borrar_solo_admin on public.archivos as restrictive for delete to authenticated
+  using (public.es_admin() or mime = 'application/x-rn-sonrisa');
+-- El archivo guardado tampoco se puede borrar mientras figure en la ficha
+drop policy if exists "pacientes borrar solo admin" on storage.objects;
+create policy "pacientes borrar solo admin" on storage.objects as restrictive for delete to authenticated
+  using (bucket_id <> 'pacientes' or public.es_admin() or not exists (
+    select 1 from public.archivos a where a.ruta = objects.name and a.mime <> 'application/x-rn-sonrisa'));
+select 'etapa 13 lista' as estado;
+
 -- Etapa 9 · Avisos a recepción en tiempo real (el profesional marca "Terminé" y a la secretaria le aparece el aviso para cobrar)
 do $$ begin
   if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='turnos') then
