@@ -10,9 +10,14 @@ const PAGO_PROF = 'Pago a profesionales', EQUIPO = 'Equipamiento (inversión)';
 
 /* ---------- tratamientos agrupados (preparar, cementar y el provisorio son partes de una misma corona) ---------- */
 export const SIN = 'Sin identificar';
-const CONSULTA = 'Consultas y controles', NINOS = 'Niños y ortopedia';
+const CONSULTA = 'Consultas y controles', LIMPIEZA = 'Limpieza y prevención', NINOS = 'Niños y ortopedia';
 const CON_LAB = ['Coronas, incrustaciones y prótesis', 'Implantes', 'Placas miorrelajantes', 'Ortodoncia', NINOS];
 const REGLAS = [
+  // nombran la endodoncia, pero son lo que viene después
+  [/reconstruc.*(endo|conducto)/, 'Reconstrucción con fibra'],
+  [/(incrustac|corona).*post ?endo/, 'Coronas, incrustaciones y prótesis'],
+  [/(?=.*control)(?=.*(endo|conducto)).*limpieza/, LIMPIEZA],
+  [/control.*(endo|conducto)/, CONSULTA],
   [/implante|seno|pilar|destape|injerto|regeneracion osea/, 'Implantes'],
   [/relajante|\bpmr\b/, 'Placas miorrelajantes'],
   [/\bninos?\b|temporari|ionomero|barniz|ortoped|proteccion pulpar/, NINOS],
@@ -24,7 +29,7 @@ const REGLAS = [
   [/blanque/, 'Blanqueamiento'],
   [/periodon|raspaje/, 'Periodoncia'],
   [/exodonc|extracc|cirug|muela de juicio|sutura|frenect|alveolar/, 'Cirugía y extracciones'],
-  [/limpieza|profilax|ultrasonido|fluor|tartrec|sellante/, 'Limpieza y prevención'],
+  [/limpieza|profilax|ultrasonido|fluor|tartrec|sellante/, LIMPIEZA],
   [/urgencia|dolor|molestia|rotura|fractur|se le rompi/, 'Urgencias'],
   [/consulta|control|primera vez|revision|odontograma/, CONSULTA]
 ];
@@ -91,7 +96,7 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
   const primero = pagos.map(p => p.fecha).filter(f => f >= d && f <= hasta).sort()[0];
   if (primero && primero.slice(0, 7) > desde.slice(0, 7)) desde = primero.slice(0, 7) + '-01';
   const en = f => f >= desde && f <= hasta;
-  const P = pagos.filter(p => en(p.fecha)), M = movs.filter(m => en(m.fecha));
+  const P = pagos.filter(p => en(p.fecha)).map(p => ({ ...p })), M = movs.filter(m => en(m.fecha));
   const meses = desde <= hasta ? mesesDe(desde, hasta) : [], nMeses = suma(meses, x => x.parte);
   const dueno = datos.dueno || null, porTrabajo = datos.porTrabajo || {}, porTrat = datos.porTrat || {}, est = datos.fijos || {};
 
@@ -112,13 +117,21 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
     // "Ajuste", "Control" o "Caries" de un chico: lo dice el cobro, no el motivo
     else if (['', CONSULTA, 'Restauraciones (composite)', 'Cirugía y extracciones'].includes(familia(m)) && cerca(cobrosDe.get(t.paciente_id), t.a, 45) === NINOS) t.fam = NINOS;
     else t.fam = familia(m) || cerca(cobrosDe.get(t.paciente_id), t.a, 45) || (ajuste.test(m) ? CONSULTA : SIN);
-    if (t.fam !== SIN) (turnosDe.get(t.paciente_id) || turnosDe.set(t.paciente_id, []).get(t.paciente_id)).push({ t: t.a, fam: t.fam });
+    if (t.fam !== SIN) (turnosDe.get(t.paciente_id) || turnosDe.set(t.paciente_id, []).get(t.paciente_id)).push({ t: t.a, fam: t.fam, f: t.f, prof: t.profesional_id });
   });
   const famPago = p => { const t = p.turno_id && porId.get(p.turno_id); if (t && t.fam !== SIN) return t.fam; return familia(p.concepto) || cerca(turnosDe.get(p.paciente_id), +dia(p.fecha), 75) || SIN; };
 
   const F = {}, fam = n => F[n] || (F[n] = { n, turnos:0, horas:0, cobrado:0, mat:0, prof:0, sillon:0 });
   TP.forEach(t => { const x = fam(t.fam); x.turnos++; x.horas += hs(t); });
-  P.forEach(p => { p = { ...p }; fam(famPago(p)).cobrado += +p.monto || 0; });
+  // Benty no dice quién hizo el trabajo y muchos cobros llegaron a nombre de otro: vale quien atendió ese tratamiento
+  const igual = (a, b) => a === b || ([CONSULTA, LIMPIEZA].includes(a) && [CONSULTA, LIMPIEZA].includes(b));
+  let corregidos = 0;
+  P.filter(p => /^benty/i.test(p.concepto || '')).forEach(p => {
+    const n = famPago(p), t0 = +dia(p.fecha), l = n === SIN ? [] : (turnosDe.get(p.paciente_id) || []).filter(t => t.prof && igual(t.fam, n)).map(t => ({ ...t, q: Math.round(Math.abs(+dia(t.f) - t0) / 864e5) })).filter(t => t.q <= 45);
+    const min = Math.min(...l.map(t => t.q)), quien = [...new Set(l.filter(t => t.q === min).map(t => t.prof))];
+    if (quien.length === 1 && quien[0] !== p.profesional_id){ p.profesional_id = quien[0]; corregidos++; }
+  });
+  P.forEach(p => { fam(famPago(p)).cobrado += +p.monto || 0; });
   // reparte un total según un peso; lo que no se puede repartir queda en "Sin identificar"
   const repartir = (total, pesos, campo) => {
     if (!total) return;
@@ -204,7 +217,7 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
     horaReal: misHoras ? quedo / misHoras : 0, cobroHora: misHoras ? yo.cobrado / misHoras : 0,
     horaCasa: misHoras ? personal * nMeses / misHoras : 0,
     fijos, profesionales, sinNombre, pagoSinNombre, tratamientos,
-    turnos: TP.length, exactos: TP.filter(t => t.exacto).length,
+    corregidos, turnos: TP.length, exactos: TP.filter(t => t.exacto).length,
     faltan: { pct: profesionales.filter(p => p.modo === 'falta' || p.falta.length).map(p => p.id), fijos: fijos.filter(f => f.k !== 'otros' && !f.total && !(f.k in est)).map(f => f.n) }
   };
 }
@@ -277,7 +290,8 @@ export function montarRentabilidad(app){
 
     $('#rt-trat').innerHTML = r.tratamientos.map(t => `<tr${t.pocos ? ' style="opacity:.55"' : ''}><td><b>${esc(t.n)}</b><div class="hint">${t.turnos} ${t.turnos === 1 ? 'turno' : 'turnos'} · ${h1(t.horas)} h${t.pocos && t.n !== SIN ? ' · pocos datos' : ''}</div></td><td class="desk-only" style="text-align:right">${plata(t.cobrado)}</td><td style="text-align:right" class="desk-only">${signo(t.mat)}</td><td style="text-align:right" class="desk-only">${signo(t.prof)}</td><td style="text-align:right" class="desk-only">${signo(t.sillon)}</td><td style="text-align:right;white-space:nowrap">${signo(t.queda)}</td><td style="text-align:right;white-space:nowrap"><b style="color:var(${t.porHora < 0 ? '--bad' : '--ok'})">${t.horas ? signo(t.porHora) : '—'}</b></td></tr>`).join('')
       || '<tr><td colspan="7" class="hint">Sin datos en este período.</td></tr>';
-    $('#rt-calidad').textContent = r.turnos ? (r.exactos === r.turnos ? 'Todos los turnos tienen el tratamiento confirmado al cerrarlos.' : `Es aproximado: ${r.exactos} de ${r.turnos} turnos se cerraron en la app con su tratamiento. En el resto lo deduce del motivo del turno y del cobro. Los materiales sin turno se reparten según lo cobrado, y el laboratorio solo entre los trabajos que lo usan.`) : '';
+    $('#rt-calidad').textContent = r.turnos ? (r.exactos === r.turnos ? 'Todos los turnos tienen el tratamiento confirmado al cerrarlos.' : `Es aproximado: ${r.exactos} de ${r.turnos} turnos se cerraron en la app con su tratamiento. En el resto lo deduce del motivo del turno y del cobro. Los materiales sin turno se reparten según lo cobrado, y el laboratorio solo entre los trabajos que lo usan.`) : ''
+      + (r.corregidos ? ` ${r.corregidos === 1 ? 'Un cobro copiado de Benty figuraba' : r.corregidos + ' cobros copiados de Benty figuraban'} a nombre de otro profesional: acá cuentan para quien atendió el tratamiento.` : '');
   }
 
   // una fila por tratamiento: % de lo cobrado y, si pasó a cobrar fijo, pesos por turno
