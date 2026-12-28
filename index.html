@@ -395,8 +395,8 @@ body.has-full{overflow:hidden}
     <!-- FINANZAS -->
     <section id="v-finanzas" hidden>
       <div class="toolbar">
-        <div class="sw" id="fn-vista"><button data-v="mov" class="on n">Ingresos y egresos</button><button data-v="mis">Mis números 🔒</button></div>
-        <div class="seg" id="fn-f"><button data-f="mes" class="on">Este mes</button><button data-f="mesant">Mes anterior</button><button data-f="anio">Año</button><button data-f="rango">Fechas</button></div>
+        <div class="sw" id="fn-vista"><button data-v="mov" class="on n">Ingresos y egresos</button><button data-v="rent">Rentabilidad</button><button data-v="mis">Mis números 🔒</button></div>
+        <div class="seg" id="fn-f"><button data-f="mes" class="on">Este mes</button><button data-f="mesant">Mes anterior</button><button data-f="12m">Últimos 12 meses</button><button data-f="anio">Año</button><button data-f="rango">Fechas</button></div>
         <span id="fn-rango" hidden><input type="date" id="fn-d" style="width:auto"> a <input type="date" id="fn-h" style="width:auto"></span>
         <span style="flex:1"></span>
         <span id="fn-acc"><button class="btn ghost" id="fn-csv">Descargar planilla</button><button class="btn ghost" id="fn-ing">+ Ingreso</button><button class="btn" id="fn-egr">+ Egreso</button></span>
@@ -409,6 +409,26 @@ body.has-full{overflow:hidden}
           <div class="card"><h3>Egresos por categoría</h3><div id="fn-cat" style="margin-top:6px"></div></div>
         </div>
         <div class="card" style="margin-top:12px"><h3>Movimientos</h3><div class="tw" style="margin-top:6px"><table class="t"><thead><tr><th>Fecha</th><th>Tipo</th><th>Detalle</th><th class="desk-only">Profesional</th><th class="desk-only">Medio</th><th style="text-align:right">Monto</th><th></th></tr></thead><tbody id="fn-list"></tbody></table></div></div>
+      </div>
+      <div id="fn-rent" hidden>
+        <p class="hint" id="rt-falta" hidden style="background:var(--soft);color:var(--ink);border-radius:10px;padding:10px 12px;margin-bottom:10px"></p>
+        <div class="pl-res" id="rt-res"></div>
+        <div class="card" style="margin-top:12px"><p id="rt-diag" style="margin:0;font-size:15px;line-height:1.5"></p><p class="hint" id="rt-per" style="margin:6px 0 0"></p></div>
+        <div class="card" style="margin-top:12px"><h3>Qué te deja cada tratamiento</h3><p class="hint">Lo cobrado menos materiales, lo que se llevó el profesional y lo que costó el sillón durante esas horas. Ordenado por lo que deja cada hora.</p>
+          <div class="tw" style="margin-top:6px"><table class="t"><thead><tr><th>Tratamiento</th><th style="text-align:right" class="desk-only">Cobrado</th><th style="text-align:right" class="desk-only">Materiales y lab.</th><th style="text-align:right" class="desk-only">Profesional</th><th style="text-align:right" class="desk-only">Sillón</th><th style="text-align:right">Queda</th><th style="text-align:right">Por hora</th></tr></thead><tbody id="rt-trat"></tbody></table></div><p class="hint" id="rt-calidad" style="margin-top:8px"></p></div>
+        <div class="pcols" style="margin-top:12px">
+          <div class="card"><h3>A dónde se fue la plata</h3><div id="rt-plata" style="margin-top:6px"></div></div>
+          <div class="card"><h3>Cada profesional</h3><p class="hint">Lo que queda es antes de materiales y gastos. "Te suma" es lo que perderías si derivaras ese trabajo: descuenta materiales, y sueldos solo cuando el consultorio abre nada más que para esa persona.</p><div class="tw" style="margin-top:6px"><table class="t"><thead><tr><th>Profesional</th><th style="text-align:right" class="desk-only">Horas</th><th style="text-align:right" class="desk-only">Cobrado</th><th style="text-align:right">Se llevó</th><th style="text-align:right">Queda</th></tr></thead><tbody id="rt-prof"></tbody></table></div></div>
+        </div>
+        <div class="card" id="rt-datos" style="margin-top:12px"><h3>Datos que ponés vos</h3><p class="hint">Se cargan una sola vez y se guardan solos.</p>
+          <div class="pcols" style="margin-top:8px">
+            <div>
+              <label>El consultorio es de<select id="rt-dueno"></select></label>
+              <p class="hint" style="margin:12px 0 0;font-size:13px">Cuánto se lleva cada profesional</p><table class="capas"><tbody id="rt-pcts"></tbody></table>
+              <div id="rt-sin-w"><p class="hint" style="margin:12px 0 0;font-size:13px">Pagos a profesionales sin nombre</p><table class="capas"><tbody id="rt-sin"></tbody></table></div>
+            </div>
+            <div><p class="hint" style="margin:0;font-size:13px">Gastos de todos los meses, aproximados. Si un mes cargás el egreso real, vale ese y no se suma dos veces. Si no tenés ese gasto, poné 0.</p><table class="capas"><tbody id="rt-fijos"></tbody></table><p class="hint">Estos montos los ves solo vos.</p></div>
+          </div></div>
       </div>
       <div id="fn-mis" hidden>
         <p class="hint">Esta página es privada: lo que cargues acá lo ves solo vos con tu usuario. Los números reales salen de tus cobros y tus turnos.</p>
@@ -807,6 +827,7 @@ import * as ODO from './odontograma.js';
 import * as EST from './estratificacion.js';
 import { montarSonrisa, MIME_SONRISA } from './sonrisa.js';
 import { montarEspera, TPL_HUECO } from './espera.js';
+import { montarRentabilidad } from './rentabilidad.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -2375,25 +2396,27 @@ function rangoFn(){
   const h=new Date();
   if (fnF==='mes') return [ymd(new Date(h.getFullYear(),h.getMonth(),1)), ymd(new Date(h.getFullYear(),h.getMonth()+1,0))];
   if (fnF==='mesant') return [ymd(new Date(h.getFullYear(),h.getMonth()-1,1)), ymd(new Date(h.getFullYear(),h.getMonth(),0))];
+  if (fnF==='12m') return [ymd(new Date(h.getFullYear(),h.getMonth()-11,1)), ymd(h)];
   if (fnF==='anio') return [h.getFullYear()+'-01-01', h.getFullYear()+'-12-31'];
   return [$('#fn-d').value||ymd(addDays(h,-30)), $('#fn-h').value||ymd(h)];
 }
+function marcarFn(f){ fnF=f; $$('#fn-f button').forEach(b=>b.classList.toggle('on', b.dataset.f===f)); }
 const diasRango = ([d,h]) => Math.round((new Date(h+'T12:00:00')-new Date(d+'T12:00:00'))/864e5)+1;
 async function pintarFinanzas(){
   const admin = perfil.rol==='admin';
   if (!admin) fnVista='mis';
   $('#fn-vista').hidden = !admin;
   $$('#fn-vista button').forEach(b=>{ const on=b.dataset.v===fnVista; b.classList.toggle('on',on); b.classList.toggle('n',on); });
-  $('#fn-mov').hidden = fnVista!=='mov'; $('#fn-mis').hidden = fnVista!=='mis'; $('#fn-acc').hidden = fnVista!=='mov';
+  $('#fn-mov').hidden = fnVista!=='mov'; $('#fn-mis').hidden = fnVista!=='mis'; $('#fn-acc').hidden = fnVista!=='mov'; $('#fn-rent').hidden = fnVista!=='rent';
   $('#fn-rango').hidden = fnF!=='rango';
   if (fnF==='rango' && !$('#fn-d').value){ $('#fn-d').value=ymd(addDays(new Date(),-30)); $('#fn-h').value=ymd(new Date()); }
   $('#fn-aviso').hidden=true;
   if (!S.pacTodos) await cargarPacientes();
-  try{ if (fnVista==='mov') await pintarMovimientos(); else await pintarMisNumeros(); }
+  try{ if (fnVista==='mov') await pintarMovimientos(); else if (fnVista==='rent') await RENT.pintar(); else await pintarMisNumeros(); }
   catch(e){ if (esFaltaTabla(e)){ $('#fn-aviso').textContent=FALTA_SQL; $('#fn-aviso').hidden=false; } else throw e; }
 }
-$('#fn-vista').addEventListener('click', e=>{ const b=e.target.closest('[data-v]'); if(!b) return; fnVista=b.dataset.v; pintarFinanzas().catch(err=>toast(errMsg(err),true)); });
-$('#fn-f').addEventListener('click', e=>{ if(!e.target.dataset.f) return; fnF=e.target.dataset.f; $$('#fn-f button').forEach(b=>b.classList.toggle('on', b===e.target)); pintarFinanzas().catch(err=>toast(errMsg(err),true)); });
+$('#fn-vista').addEventListener('click', e=>{ const b=e.target.closest('[data-v]'); if(!b) return; fnVista=b.dataset.v; if (fnVista==='rent' && fnF==='mes') marcarFn('12m'); pintarFinanzas().catch(err=>toast(errMsg(err),true)); });
+$('#fn-f').addEventListener('click', e=>{ if(!e.target.dataset.f) return; marcarFn(e.target.dataset.f); pintarFinanzas().catch(err=>toast(errMsg(err),true)); });
 ['#fn-d','#fn-h'].forEach(x=>$(x).addEventListener('change', ()=>pintarFinanzas().catch(err=>toast(errMsg(err),true))));
 const nomProfId = id => id ? (nombreProf(profById(id)) || 'Profesional') : 'Sin asignar';
 async function pintarMovimientos(){
@@ -2458,9 +2481,10 @@ $('#fn-csv').onclick=()=>{
 // mis números (privado)
 const mnDef = () => ({ horas_sem:'', vac:4, imp:'', mat:'', ahorro:'', usar_egresos:true, fijos:[{n:'Servicios',v:''},{n:'Materiales fijos',v:''},{n:'Contador',v:''}], pers:[{n:'Casa y familia',v:''}] });
 function filasGasto(k){ return (mnDatos[k]||[]).map((g,i)=>`<tr data-k="${k}" data-i="${i}"><td><input data-f="n" value="${esc(g.n||'')}" placeholder="Concepto"></td><td style="width:150px"><input data-f="v" type="number" min="0" step="1000" inputmode="numeric" value="${g.v===''||g.v==null?'':+g.v}" placeholder="$ por mes"></td><td style="width:26px"><button type="button" class="link" data-x="${k}:${i}">✕</button></td></tr>`).join(''); }
+async function cargarMis(){ if (!mnDatos){ const r = await q(sb.from('mis_numeros').select('*').maybeSingle()); mnDatos = Object.assign(mnDef(), (r&&r.datos)||{}); } }
 async function pintarMisNumeros(){
   const f=$('#f-mis');
-  if (!mnDatos){ const r = await q(sb.from('mis_numeros').select('*').maybeSingle()); mnDatos = Object.assign(mnDef(), (r&&r.datos)||{}); }
+  await cargarMis();
   ['horas_sem','vac','imp','mat','ahorro'].forEach(k=>{ if (document.activeElement!==f[k]) f[k].value = mnDatos[k]??''; }); f.usar_egresos.checked=!!mnDatos.usar_egresos;
   if (!f.contains(document.activeElement)){ $('#mn-fijos').innerHTML=filasGasto('fijos'); $('#mn-pers').innerHTML=filasGasto('pers'); }
   await calcularMis();
@@ -2491,7 +2515,7 @@ async function calcularMis(){
   const valorHoraReal = horasAt ? miParte/horasAt : 0, ocup = horasMes ? Math.min(999, horasAg/(horasMes*mesesP)*100) : 0;
   const faltaHoras = valorHoraReal ? Math.max(0, (facturarMes*mesesP - miParte)/valorHoraReal) : 0;
   $('#mn-res').innerHTML = `<div><span>Tu parte cobrada</span><b>${$$$(miParte)}</b><span>${pct<100?pct+'% de '+$$$(cobrado):'en el período'}</span></div>
-    <div><span>Tu hora real</span><b>${valorHoraReal?$$$(valorHoraReal):'—'}</b><span>${horasAt?Math.round(horasAt*10)/10+' h atendidas · '+turnosAt+' turnos':'sin turnos atendidos'}</span></div>
+    <div><span>Cobrás por hora</span><b>${valorHoraReal?$$$(valorHoraReal):'—'}</b><span>${horasAt?Math.round(horasAt*10)/10+' h atendidas · '+turnosAt+' turnos':'sin turnos atendidos'}</span></div>
     <div><span>Tu hora objetivo</span><b>${horaObj?$$$(horaObj):'—'}</b><span>${horaMin?'mínimo para cubrir el consultorio '+$$$(horaMin):'cargá tus horas y gastos'}</span></div>
     <div style="${sobra<0?'border-color:var(--bad)':'border-color:var(--ok)'}"><span>${sobra>=0?'Te sobra':'Te falta'}</span><b style="color:${sobra<0?'var(--bad)':'var(--ok)'}">${$$$(Math.abs(sobra))}</b><span>${sobra>=ahorroP&&ahorroP?'cubrís gastos y ahorro ✓':sobra>=0?'cubrís tus gastos'+(ahorroP?', falta para el ahorro':''):'para cubrir tus gastos'}</span></div>`;
   const pctBar = (v,t) => t ? Math.max(2, Math.min(100, Math.round(v/t*100))) : 0;
@@ -2503,7 +2527,7 @@ async function calcularMis(){
     <div style="height:12px;background:#efeee8;border-radius:6px;overflow:hidden"><div style="height:12px;width:${pctBar(miParte, facturarMes*mesesP)}%;background:${miParte>=facturarMes*mesesP?'var(--ok)':'var(--acc)'}"></div></div>
     <div class="hint" style="margin-top:3px">${$$$(miParte)} de ${$$$(facturarMes*mesesP)}${enCurso?' (lo que necesitás hasta hoy, '+Math.round(dias)+' días)':mesesP<0.95||mesesP>1.05?' (necesidad ajustada a '+Math.round(dias)+' días)':''}</div>
     ${faltaHoras>0.5?`<div class="item" style="margin-top:8px"><div class="t"><b>A tu valor hora actual te faltan</b><span>para llegar a lo que necesitás en este período</span></div><b>${Math.round(faltaHoras)} h</b></div>`:''}
-    ${valorHoraReal && horaObj ? `<div class="item"><div class="t"><b>${valorHoraReal>=horaObj?'Tu hora real está por encima del objetivo':'Tu hora real está por debajo del objetivo'}</b><span>${valorHoraReal>=horaObj?'':'subir precios o llenar más la agenda'}</span></div><b style="color:${valorHoraReal>=horaObj?'var(--ok)':'var(--bad)'}">${valorHoraReal>=horaObj?'+':'−'}${$$$(Math.abs(valorHoraReal-horaObj))}/h</b></div>`:''}
+    ${valorHoraReal && horaObj ? `<div class="item"><div class="t"><b>${valorHoraReal>=horaObj?'Lo que cobrás por hora está por encima del objetivo':'Lo que cobrás por hora está por debajo del objetivo'}</b><span>${valorHoraReal>=horaObj?'':'subir precios o llenar más la agenda'}</span></div><b style="color:${valorHoraReal>=horaObj?'var(--ok)':'var(--bad)'}">${valorHoraReal>=horaObj?'+':'−'}${$$$(Math.abs(valorHoraReal-horaObj))}/h</b></div>`:''}
     <p class="hint" style="margin-top:8px">Cuenta como hora atendida cada turno ya pasado que no quedó como ausente ni cancelado.${egrMios?' Se restaron '+$$$(egrMios)+' de egresos a tu nombre.':''}</p>`;
 }
 $('#f-mis').addEventListener('input', e=>{
@@ -2517,6 +2541,10 @@ $('#f-mis').addEventListener('click', e=>{
   if (e.target.dataset.x){ const [k,i]=e.target.dataset.x.split(':'); mnDatos[k].splice(+i,1); $('#mn-'+k).innerHTML=filasGasto(k); calcularMis(); guardarMis(); }
 });
 function guardarMis(){ clearTimeout(mnT); $('#mn-est').textContent='Guardando…'; mnT=setTimeout(async()=>{ try{ await q(sb.from('mis_numeros').upsert({ user_id: me.id, datos: mnDatos })); $('#mn-est').textContent='Guardado ✓ (solo lo ves vos)'; }catch(e){ $('#mn-est').textContent = esFaltaTabla(e)?FALTA_SQL:'No se pudo guardar: '+errMsg(e); } }, 700); }
+
+/* ---------- RENTABILIDAD (rentabilidad.js): solo administradores ---------- */
+const RENT = montarRentabilidad({ $, esc, q, S, toast, errMsg, plata:$$$, nombreProf, profById, todas, cargarMis, guardarMis, rango:rangoFn,
+  get sb(){ return sb; }, get perfil(){ return perfil; }, get mis(){ return mnDatos; } });
 
 /* ---------- ARANCELES (Ajustes) ---------- */
 let arcT={};

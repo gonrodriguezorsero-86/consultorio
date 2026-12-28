@@ -1,5 +1,5 @@
-const C="rnconsultorio-v46";
-const FILES=["./","index.html","config.js","manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png","odontograma.js","visor3d.js","estratificacion.js","registro-lab.js","handy-auto.js","respaldos.js","espera.js","sonrisa.js","sonrisa/index.html","sonrisa/ficha.js","sonrisa/motor.js","sonrisa/anatomia.js","sonrisa/malla.js","sonrisa/tresd.js"];
+const C="rnconsultorio-v47";
+const FILES=["./","index.html","config.js","manifest.webmanifest","icon-192.png","icon-512.png","apple-touch-icon.png","odontograma.js","visor3d.js","estratificacion.js","registro-lab.js","handy-auto.js","respaldos.js","espera.js","rentabilidad.js","sonrisa.js","sonrisa/index.html","sonrisa/ficha.js","sonrisa/motor.js","sonrisa/anatomia.js","sonrisa/malla.js","sonrisa/tresd.js"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:"reload"})))));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==C&&x.startsWith("rnconsultorio")).map(x=>caches.delete(x)))));self.clients.claim()});
 self.addEventListener("fetch",e=>{
