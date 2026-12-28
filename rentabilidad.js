@@ -88,6 +88,7 @@ function horasUnidas(l){
 }
 /* d, h: período. pagos, movs, turnos: pueden traer fechas de más, acá se recortan.
    datos: { dueno, fijos:{clave:$ por mes}, porTrabajo:{profesional:true},
+   pagoDe:{profesional:tratamiento}: de qué son los pagos de quien cobra por trabajo, si el concepto no lo dice,
    porTrat:{profesional:{ pct:{tratamiento:%}, desde, montos:{tratamiento:$ por turno} }} }   personal: $ por mes que hay que cubrir en casa */
 export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turnos = [], profs = [], datos = {}, personal = 0 }){
   const hoy = ymd(ahora);
@@ -98,7 +99,7 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
   const en = f => f >= desde && f <= hasta;
   const P = pagos.filter(p => en(p.fecha)).map(p => ({ ...p })), M = movs.filter(m => en(m.fecha));
   const meses = desde <= hasta ? mesesDe(desde, hasta) : [], nMeses = suma(meses, x => x.parte);
-  const dueno = datos.dueno || null, porTrabajo = datos.porTrabajo || {}, porTrat = datos.porTrat || {}, est = datos.fijos || {};
+  const dueno = datos.dueno || null, porTrabajo = datos.porTrabajo || {}, porTrat = datos.porTrat || {}, pagoDe = datos.pagoDe || {}, est = datos.fijos || {};
 
   // turnos atendidos (igual que en Mis números: los pasados que no quedaron ausentes ni cancelados)
   const vino = t => t.paciente_id && (t.estado === 'atendido' || (!['ausente', 'cancelado'].includes(t.estado) && new Date(t.fin) < ahora));
@@ -147,7 +148,7 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
   const cobT = pesoCobrado(), cobLab = Object.fromEntries(Object.entries(cobT).filter(([n]) => CON_LAB.includes(n)));
   let materiales = 0, laboratorio = 0, matSuelto = 0, labSuelto = 0;
   const real = {}; let varios = 0;
-  const sinNombre = [], pagadoA = {}, aCargo = {};
+  const sinNombre = [], pagadoA = {}, pagosA = {}, aCargo = {};
   // quien cobra distinto por tratamiento puede pasar de % a monto fijo desde una fecha
   const conFijo = (id, f) => !!(porTrat[id] && porTrat[id].desde && f >= porTrat[id].desde);
   M.filter(m => m.tipo === 'egreso').forEach(m => {
@@ -157,7 +158,7 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
       if (a === 'mat') materiales += v; else laboratorio += v;
       const t = m.turno_id && porId.get(m.turno_id);
       if (t) fam(t.fam).mat += v; else if (a === 'mat') matSuelto += v; else labSuelto += v;
-    } else if (a === 'prof'){ if (m.profesional_id) pagadoA[m.profesional_id] = (pagadoA[m.profesional_id] || 0) + v; else sinNombre.push(m); }
+    } else if (a === 'prof'){ if (m.profesional_id){ pagadoA[m.profesional_id] = (pagadoA[m.profesional_id] || 0) + v; (pagosA[m.profesional_id] ||= []).push(m); } else sinNombre.push(m); }
     else if (a === 'varios') varios += v;
     else if (a !== 'equipo'){ const k = a + '|' + m.fecha.slice(0, 7); real[k] = (real[k] || 0) + v; }
   });
@@ -194,12 +195,16 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
       tur.filter(t => conFijo(id, t.f)).forEach(t => anota(t.fam, valor(reglas.montos, t.fam)));
       if (aCargo[id]){ llevo -= aCargo[id]; repartir(-aCargo[id], pesoCobrado(suyos), 'prof'); }
     } else llevo = esDueno ? 0 : modo === 'pct' ? cobrado * pct / 100 - (aCargo[id] || 0) : (pagadoA[id] || 0);
-    if (llevo && !reglas){
+    // cada pago va al tratamiento que dice su concepto o su turno; "cirugías" a secas, al que se eligió (por ejemplo, implantes que figuran a nombre del dueño)
+    const de = modo === 'trabajo' && pagoDe[id];
+    if (llevo && de){
+      pagosA[id].forEach(m => { const t = m.turno_id && porId.get(m.turno_id), n = t ? t.fam : familia(m.concepto); fam(!n || n === SIN || n === 'Cirugía y extracciones' && !t ? de : n).prof += +m.monto || 0; });
+    } else if (llevo && !reglas){
       const porCobro = pesoCobrado(suyos), porHoras = pesoHoras(tur), hay = o => suma(Object.values(o), x => Math.max(0, x)) > 0;
       const orden = modo === 'pct' ? [porCobro, porHoras] : [porHoras, porCobro];
       repartir(llevo, orden.find(hay) || cobT, 'prof');
     }
-    return { id, modo, pct, falta: Object.keys(falta), fams: [...new Set([...tur.map(t => t.fam), ...suyos.map(famPago)])], cobrado, llevo, queda: cobrado - llevo, horas: horasUnidas(tur.map(t => [t.a, t.b])), turnos: tur.length };
+    return { id, modo, pct, ajeno: !!de && de !== SIN, falta: Object.keys(falta), fams: [...new Set([...tur.map(t => t.fam), ...suyos.map(famPago)])], cobrado, llevo, queda: cobrado - llevo, horas: horasUnidas(tur.map(t => [t.a, t.b])), turnos: tur.length };
   }).sort((a, b) => b.cobrado - a.cobrado);
   const pagoSinNombre = suma(sinNombre, m => m.monto);
   repartir(pagoSinNombre, cobT, 'prof');
@@ -244,7 +249,7 @@ export function montarRentabilidad(app){
   const signo = v => (v < 0 ? '− ' : '') + plata(Math.abs(v));
   const h1 = n => (Math.round(n * 10) / 10).toLocaleString('es-AR');
   const nombre = id => nombreProf(profById(id)) || 'Profesional';
-  const datos = () => { const m = app.mis; if (!m.rent) m.rent = { fijos: fijosDesdeMis(m.fijos) }; m.rent.fijos ||= {}; m.rent.porTrabajo ||= {}; m.rent.porTrat ||= {}; return m.rent; };
+  const datos = () => { const m = app.mis; if (!m.rent) m.rent = { fijos: fijosDesdeMis(m.fijos) }; m.rent.fijos ||= {}; m.rent.porTrabajo ||= {}; m.rent.porTrat ||= {}; m.rent.pagoDe ||= {}; return m.rent; };
   const dueno = () => { const propio = app.S.prof.some(p => p.id === app.perfil.profesional_id) ? app.perfil.profesional_id : null; const d = datos().dueno; return app.S.prof.some(p => p.id === d) ? d : propio; };
   const casa = () => suma(app.mis.pers || [], g => num(g.v)) + num(app.mis.ahorro);
 
@@ -300,7 +305,7 @@ export function montarRentabilidad(app){
       + fila('Gastos del consultorio', r.gastos, '', 'gasto') + fila('Desgaste de equipos', r.equipos, 'cada compra repartida en 5 años', 'gasto')
       + fila('<b>Te quedó</b>', r.quedo, '', 'res');
 
-    $('#rt-prof').innerHTML = r.profesionales.map(p => `<tr><td><b>${esc(nombre(p.id))}</b>${p.modo === 'falta' || p.falta.length ? '<div class="hint" style="color:var(--bad)">falta cuánto se lleva</div>' : p.modo === 'trabajo' && !p.llevo ? '<div class="hint">sin pagos cargados</div>' : ''}${p.suma == null || p.modo === 'falta' || p.falta.length ? '' : `<div class="hint">Te suma <b style="color:var(${p.suma < 0 ? '--bad' : '--ok'})">${signo(p.suma)}</b>${p.horas ? ` · ${h1(p.juntos)} h mientras vos atendés, ${h1(p.solo)} h con el consultorio abierto solo para esa persona` : ''}</div>`}</td><td style="text-align:right" class="desk-only">${h1(p.horas)}</td><td style="text-align:right;white-space:nowrap" class="desk-only">${plata(p.cobrado)}</td><td style="text-align:right;white-space:nowrap">${p.modo === 'dueno' ? '—' : signo(p.llevo)}</td><td style="text-align:right;white-space:nowrap"><b>${signo(p.queda)}</b></td></tr>`).join('')
+    $('#rt-prof').innerHTML = r.profesionales.map(p => `<tr><td><b>${esc(nombre(p.id))}</b>${p.modo === 'falta' || p.falta.length ? '<div class="hint" style="color:var(--bad)">falta cuánto se lleva</div>' : p.modo === 'trabajo' && !p.llevo ? '<div class="hint">sin pagos cargados</div>' : ''}${p.ajeno ? '<div class="hint">lo que le pagás incluye trabajos que cobrás vos</div>' : p.suma == null || p.modo === 'falta' || p.falta.length ? '' : `<div class="hint">Te suma <b style="color:var(${p.suma < 0 ? '--bad' : '--ok'})">${signo(p.suma)}</b>${p.horas ? ` · ${h1(p.juntos)} h mientras vos atendés, ${h1(p.solo)} h con el consultorio abierto solo para esa persona` : ''}</div>`}</td><td style="text-align:right" class="desk-only">${h1(p.horas)}</td><td style="text-align:right;white-space:nowrap" class="desk-only">${plata(p.cobrado)}</td><td style="text-align:right;white-space:nowrap">${p.modo === 'dueno' ? '—' : signo(p.llevo)}</td><td style="text-align:right;white-space:nowrap"><b>${signo(p.queda)}</b></td></tr>`).join('')
       || '<tr><td colspan="5" class="hint">Sin turnos ni cobros.</td></tr>';
 
     $('#rt-trat').innerHTML = r.tratamientos.map(t => `<tr${t.pocos ? ' style="opacity:.55"' : ''}><td><b>${esc(t.n)}</b><div class="hint">${t.turnos} ${t.turnos === 1 ? 'turno' : 'turnos'} · ${h1(t.horas)} h${t.pocos && t.n !== SIN ? ' · pocos datos' : ''}</div></td><td class="desk-only" style="text-align:right">${plata(t.cobrado)}</td><td style="text-align:right" class="desk-only">${signo(t.mat)}</td><td style="text-align:right" class="desk-only">${signo(t.prof)}</td><td style="text-align:right" class="desk-only">${signo(t.sillon)}</td><td style="text-align:right;white-space:nowrap">${signo(t.queda)}</td><td style="text-align:right;white-space:nowrap"><b style="color:var(${t.porHora < 0 ? '--bad' : '--ok'})">${t.horas ? signo(t.porHora) : '—'}</b></td></tr>`).join('')
@@ -318,12 +323,18 @@ export function montarRentabilidad(app){
       + `<tr data-id="${p.id}"><td style="padding-left:14px">¿Pasa a cobrar un monto fijo por turno? Desde:</td><td colspan="2"><input data-desde type="date" aria-label="Desde qué fecha cobra un monto fijo" value="${esc(reg.desde || '')}"></td></tr>`;
   }
 
+  // de qué son los pagos de quien cobra por trabajo
+  function filasPago(p, de){
+    const l = [...new Set(REGLAS.map(x => x[1]))].sort();
+    return `<tr data-id="${p.id}"><td style="padding-left:14px">Si el pago no dice de qué es, es por</td><td colspan="2"><select data-resto aria-label="De qué son los pagos sin detalle"><option value="">Según sus turnos</option>${l.map(n => `<option${n === de ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></td></tr>`;
+  }
+
   function formulario(r){
     const dt = datos(), due = dueno();
     const otros = app.S.prof.filter(p => p.id !== due && r.profesionales.some(x => x.id === p.id));
     $('#rt-dueno').innerHTML = (due ? '' : '<option value="">Elegí…</option>') + app.S.prof.map(p => `<option value="${p.id}"${p.id === due ? ' selected' : ''}>${esc(nombreProf(p))}</option>`).join('');
     $('#rt-pcts').innerHTML = otros.map(p => { const reg = dt.porTrat[p.id], modo = reg ? 'trat' : dt.porTrabajo[p.id] ? 'trabajo' : p.porcentaje != null ? 'pct' : '';
-      return `<tr data-id="${p.id}"><td>${esc(nombreProf(p))}</td><td><select data-modo aria-label="Cómo cobra ${esc(nombreProf(p))}"><option value=""${modo ? ' hidden' : ''}>Elegí…</option><option value="pct"${modo === 'pct' ? ' selected' : ''}>Un % de lo que cobra</option><option value="trabajo"${modo === 'trabajo' ? ' selected' : ''}>Lo que le pago por trabajo</option><option value="trat"${modo === 'trat' ? ' selected' : ''}>Distinto según el tratamiento</option></select></td><td style="width:90px"><input data-pct type="number" min="0" max="100" step="1" inputmode="decimal" placeholder="%" aria-label="Porcentaje" value="${p.porcentaje ?? ''}"${modo === 'pct' ? '' : ' hidden'}></td></tr>${reg ? filasTrat(p, reg, r) : ''}`; }).join('') || '<tr><td class="hint">No atendió nadie más en este período.</td></tr>';
+      return `<tr data-id="${p.id}"><td>${esc(nombreProf(p))}</td><td><select data-modo aria-label="Cómo cobra ${esc(nombreProf(p))}"><option value=""${modo ? ' hidden' : ''}>Elegí…</option><option value="pct"${modo === 'pct' ? ' selected' : ''}>Un % de lo que cobra</option><option value="trabajo"${modo === 'trabajo' ? ' selected' : ''}>Lo que le pago por trabajo</option><option value="trat"${modo === 'trat' ? ' selected' : ''}>Distinto según el tratamiento</option></select></td><td style="width:90px"><input data-pct type="number" min="0" max="100" step="1" inputmode="decimal" placeholder="%" aria-label="Porcentaje" value="${p.porcentaje ?? ''}"${modo === 'pct' ? '' : ' hidden'}></td></tr>${reg ? filasTrat(p, reg, r) : modo === 'trabajo' ? filasPago(p, dt.pagoDe[p.id]) : ''}`; }).join('') || '<tr><td class="hint">No atendió nadie más en este período.</td></tr>';
     $('#rt-sin-w').hidden = !r.sinNombre.length;
     $('#rt-sin').innerHTML = r.sinNombre.map(m => { const f = dia(m.fecha); return `<tr data-mov="${m.id}"><td>${f.getDate()}/${f.getMonth() + 1} · ${esc(m.concepto || 'Pago')}<div class="hint">${plata(m.monto)}</div></td><td><select aria-label="A quién se le pagó"><option value="">¿A quién?</option>${app.S.prof.map(p => `<option value="${p.id}">${esc(nombreProf(p))}</option>`).join('')}</select></td></tr>`; }).join('');
     $('#rt-fijos').innerHTML = r.fijos.map(f => `<tr><td>${esc(f.n)}${f.cargado ? `<div class="hint">ya cargado en egresos: ${plata(f.cargado)}</div>` : ''}</td><td style="width:150px"><input data-fijo="${f.k}" type="number" min="0" step="1000" inputmode="numeric" placeholder="$ por mes" aria-label="${esc(f.n)}, pesos por mes" value="${dt.fijos[f.k] ?? ''}"></td></tr>`).join('');
@@ -357,6 +368,7 @@ export function montarRentabilidad(app){
       const fila = document.querySelector(`#rt-pcts tr[data-id="${id}"]`), pct = fila.querySelector('[data-pct]');
       if (t.value === 'pct'){ fila.querySelector('select').value = 'pct'; pct.hidden = false; pct.focus(); }
     }
+    if ('resto' in t.dataset){ const d = datos().pagoDe; if (t.value) d[tr.dataset.id] = t.value; else delete d[tr.dataset.id]; guardarMis(); dibujar(true); }
     if ('desde' in t.dataset){ datos().porTrat[tr.dataset.id].desde = t.value; guardarMis(); dibujar(true); }
     if (tr && tr.dataset.mov && t.value){
       try{ await q(app.sb.from('movimientos').update({ profesional_id: t.value }).eq('id', tr.dataset.mov)); crudo.movs.find(m => m.id === tr.dataset.mov).profesional_id = t.value; toast('Guardado.'); dibujar(true); }
