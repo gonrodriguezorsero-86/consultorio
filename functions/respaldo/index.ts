@@ -29,7 +29,7 @@ const SUBIDA = "https://www.googleapis.com/upload/drive/v3/files";
 const HORA_COPIA = 3;            // hora argentina desde la que se hace la copia del día
 const DIAS_DIARIAS = 35;         // se guardan todas las de los últimos 35 días y la primera de cada mes
 const MAX_INTENTOS = 6;          // por día, para la copia de la base
-const LOTE_MS = 60_000, LOTE_BYTES = 60 * 1048576, LOTE_ARCHIVOS = 40;
+const LOTE_MS = 60_000, LOTE_BYTES = 60 * 1048576, LOTE_ARCHIVOS = 100;
 // Claves de Google: no salen de la base. Si hay que recuperar, se vuelve a conectar Google.
 const SIN_COPIAR = ["google_cuentas", "google_estado", "respaldo_config"];
 
