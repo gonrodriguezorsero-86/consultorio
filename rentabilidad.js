@@ -1,12 +1,13 @@
 // Rentabilidad: cruza cobros, egresos, turnos y lo que se lleva cada profesional.
 // calcular() no toca la pantalla ni la base, para poder probarla sola.
 
-const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const num = v => +String(v ?? '').replace(',', '.') || 0;
-const suma = (l, f) => l.reduce((s, x) => s + (+f(x) || 0), 0);
-const dia = s => new Date(s + 'T12:00:00');
-const MES_VIDA_EQUIPO = 60;   // un equipo se reparte en 5 años
-const PAGO_PROF = 'Pago a profesionales', EQUIPO = 'Equipamiento (inversión)';
+export const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export const num = v => +String(v ?? '').replace(',', '.') || 0;
+export const suma = (l, f) => l.reduce((s, x) => s + (+f(x) || 0), 0);
+export const dia = s => new Date(s + 'T12:00:00');
+const MES_VIDA_EQUIPO = 60;   // un equipo se reparte en 5 años, salvo que en Equipos se haya puesto otra vida útil
+const PAGO_PROF = 'Pago a profesionales';
+export const EQUIPO = 'Equipamiento (inversión)';
 
 /* ---------- tratamientos agrupados (preparar, cementar y el provisorio son partes de una misma corona) ---------- */
 export const SIN = 'Sin identificar';
@@ -33,6 +34,7 @@ const REGLAS = [
   [/urgencia|dolor|molestia|rotura|fractur|se le rompi/, 'Urgencias'],
   [/consulta|control|primera vez|revision|odontograma/, CONSULTA]
 ];
+export const FAMILIAS = [...new Set(REGLAS.map(x => x[1]))].sort();
 export function familia(txt){ const t = norm(txt); const r = t && REGLAS.find(([re]) => re.test(t)); return r ? r[1] : ''; }
 
 /* ---------- gastos de todos los meses ---------- */
@@ -69,7 +71,7 @@ export function fijosDesdeMis(lista){
 }
 
 /* ---------- la cuenta ---------- */
-const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+export const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 // meses entre dos fechas, con qué parte de cada mes entra
 function mesesDe(d, h){
   const out = [], a = dia(d), b = dia(h);
@@ -89,8 +91,9 @@ function horasUnidas(l){
 /* d, h: período. pagos, movs, turnos: pueden traer fechas de más, acá se recortan.
    datos: { dueno, fijos:{clave:$ por mes}, porTrabajo:{profesional:true},
    pagoDe:{profesional:tratamiento}: de qué son los pagos de quien cobra por trabajo, si el concepto no lo dice,
+   vidas: {egreso de equipo: meses de vida útil}.
    porTrat:{profesional:{ pct:{tratamiento:%}, desde, montos:{tratamiento:$ por turno} }} }   personal: $ por mes que hay que cubrir en casa */
-export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turnos = [], profs = [], datos = {}, personal = 0 }){
+export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turnos = [], profs = [], datos = {}, personal = 0, vidas = {} }){
   const hoy = ymd(ahora);
   let hasta = h > hoy ? hoy : h, desde = d;
   // antes del primer cobro cargado no hay con qué comparar
@@ -175,9 +178,9 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
   // equipos: cada compra se descuenta de a poco (movs trae las compras anteriores)
   let equipos = 0;
   if (meses.length) movs.filter(m => m.tipo === 'egreso' && destino(m) === 'equipo' && m.fecha <= hasta).forEach(m => {
-    const c = dia(m.fecha), fin = new Date(c.getFullYear(), c.getMonth() + MES_VIDA_EQUIPO, c.getDate(), 12);
+    const vida = vidas[m.id] || MES_VIDA_EQUIPO, c = dia(m.fecha), fin = new Date(c.getFullYear(), c.getMonth() + vida, c.getDate(), 12);
     const a = Math.max(+c, +dia(desde)), b = Math.min(+fin, +dia(hasta) + 864e5);
-    if (b > a) equipos += (+m.monto || 0) * ((b - a) / 864e5 / 30.44) / MES_VIDA_EQUIPO;
+    if (b > a) equipos += (+m.monto || 0) * ((b - a) / 864e5 / 30.44) / vida;
   });
 
   // lo que se llevó cada profesional
@@ -267,11 +270,12 @@ export function montarRentabilidad(app){
     const [pagos, movs, equipos, turnos] = await Promise.all([
       todas('pagos', 'id,fecha,monto,concepto,paciente_id,profesional_id,turno_id', x => x.gte('fecha', ymd(mas(D, -75))).lte('fecha', ymd(mas(H, 75))).order('id')),
       todas('movimientos', 'id,fecha,tipo,categoria,concepto,monto,profesional_id,turno_id', x => x.gte('fecha', d).lte('fecha', h).order('id')),
-      todas('movimientos', 'id,fecha,tipo,categoria,concepto,monto,profesional_id,turno_id', x => x.eq('categoria', EQUIPO).lt('fecha', d).gte('fecha', ymd(mas(D, -31 * MES_VIDA_EQUIPO))).order('id')),
+      todas('movimientos', 'id,fecha,tipo,categoria,concepto,monto,profesional_id,turno_id', x => x.eq('categoria', EQUIPO).lt('fecha', d).order('id')),
       todas('turnos', 'id,inicio,fin,estado,motivo,cierre,paciente_id,profesional_id', x => x.gte('inicio', mas(D, -75).toISOString()).lte('inicio', mas(H, 75).toISOString()).order('id'))
     ]);
     if (yo !== turno) return;
-    crudo = { d, h, pagos, movs: movs.concat(equipos), turnos };
+    const eq = app.equipos(movs.concat(equipos));
+    crudo = { d, h, pagos, movs: movs.concat(equipos, eq.extra), turnos, vidas: eq.vidas };
     dibujar(true);
   }
   function dibujar(conDatos){
@@ -308,7 +312,7 @@ export function montarRentabilidad(app){
     const fila = (n, v, det, c) => `<div style="margin:9px 0"><div style="display:flex;justify-content:space-between;gap:10px;font-size:14px"><span>${n}${det ? ` <span class="hint">${det}</span>` : ''}</span><b style="white-space:nowrap">${v < 0 && c !== 'res' ? '+ ' + plata(-v) : c === 'gasto' ? '− ' + plata(v) : signo(v)}</b></div><div style="height:6px;background:#efeee8;border-radius:4px;margin-top:3px"><div style="height:6px;border-radius:4px;width:${Math.max(0, Math.min(100, cien(v)))}%;background:${c === 'gasto' ? 'var(--bad)' : 'var(--ok)'};opacity:.75"></div></div></div>`;
     $('#rt-plata').innerHTML = fila('Entró', r.entro, r.otros ? plata(r.otros) + ' no son de pacientes' : '')
       + fila('Materiales y laboratorio', r.materiales + r.laboratorio, '', 'gasto') + fila('Profesionales', r.aProfesionales, '', 'gasto') + fila('Empleados', r.sueldos, '', 'gasto')
-      + fila('Gastos del consultorio', r.gastos, '', 'gasto') + fila('Desgaste de equipos', r.equipos, 'cada compra repartida en 5 años', 'gasto')
+      + fila('Gastos del consultorio', r.gastos, '', 'gasto') + fila('Desgaste de equipos', r.equipos, 'cada compra repartida en su vida útil', 'gasto')
       + fila('<b>Te quedó</b>', r.quedo, '', 'res');
 
     $('#rt-prof').innerHTML = r.profesionales.map(p => `<tr><td><b>${esc(nombre(p.id))}</b>${p.modo === 'falta' || p.falta.length ? '<div class="hint" style="color:var(--bad)">falta cuánto se lleva</div>' : p.modo === 'trabajo' && !p.llevo ? '<div class="hint">sin pagos cargados</div>' : ''}${p.ajeno ? '<div class="hint">lo que le pagás incluye trabajos que cobrás vos</div>' : p.suma == null || p.modo === 'falta' || p.falta.length ? '' : `<div class="hint">Te suma <b style="color:var(${p.suma < 0 ? '--bad' : '--ok'})">${signo(p.suma)}</b>${p.horas ? ` · ${h1(p.juntos)} h mientras vos atendés, ${h1(p.solo)} h con el consultorio abierto solo para esa persona` : ''}</div>`}</td><td style="text-align:right" class="desk-only">${h1(p.horas)}</td><td style="text-align:right;white-space:nowrap" class="desk-only">${plata(p.cobrado)}</td><td style="text-align:right;white-space:nowrap">${p.modo === 'dueno' ? '—' : signo(p.llevo)}</td><td style="text-align:right;white-space:nowrap"><b>${signo(p.queda)}</b></td></tr>`).join('')
@@ -333,8 +337,7 @@ export function montarRentabilidad(app){
 
   // de qué son los pagos de quien cobra por trabajo
   function filasPago(p, de){
-    const l = [...new Set(REGLAS.map(x => x[1]))].sort();
-    return `<tr data-id="${p.id}"><td style="padding-left:14px">Si el pago no dice de qué es, es por</td><td colspan="2"><select data-resto aria-label="De qué son los pagos sin detalle"><option value="">Según sus turnos</option>${l.map(n => `<option${n === de ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></td></tr>`;
+    return `<tr data-id="${p.id}"><td style="padding-left:14px">Si el pago no dice de qué es, es por</td><td colspan="2"><select data-resto aria-label="De qué son los pagos sin detalle"><option value="">Según sus turnos</option>${FAMILIAS.map(n => `<option${n === de ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></td></tr>`;
   }
 
   function formulario(r){
@@ -384,5 +387,5 @@ export function montarRentabilidad(app){
       catch(err){ t.value = ''; toast(errMsg(err), true); }
     }
   });
-  return { pintar };
+  return { pintar, datos: () => ({ ...datos(), dueno: dueno() }) };
 }
