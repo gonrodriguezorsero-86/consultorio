@@ -395,7 +395,7 @@ body.has-full{overflow:hidden}
     <!-- FINANZAS -->
     <section id="v-finanzas" hidden>
       <div class="toolbar">
-        <div class="sw" id="fn-vista"><button data-v="mov" class="on n">Ingresos y egresos</button><button data-v="rent">Rentabilidad</button><button data-v="mis">Mis números 🔒</button></div>
+        <div class="sw" id="fn-vista"><button data-v="mov" class="on n">Ingresos y egresos</button><button data-v="rent">Rentabilidad</button><button data-v="equipos">Equipos</button><button data-v="mis">Mis números 🔒</button></div>
         <div class="seg" id="fn-f"><button data-f="mes" class="on">Este mes</button><button data-f="mesant">Mes anterior</button><button data-f="12m">Últimos 12 meses</button><button data-f="anio">Año</button><button data-f="rango">Fechas</button></div>
         <span id="fn-rango" hidden><input type="date" id="fn-d" style="width:auto"> a <input type="date" id="fn-h" style="width:auto"></span>
         <span style="flex:1"></span>
@@ -414,7 +414,8 @@ body.has-full{overflow:hidden}
         <p class="hint" id="rt-falta" hidden style="background:var(--soft);color:var(--ink);border-radius:10px;padding:10px 12px;margin-bottom:10px"></p>
         <div class="pl-res" id="rt-res"></div>
         <div class="card" style="margin-top:12px"><p id="rt-diag" style="margin:0;font-size:15px;line-height:1.5"></p><p class="hint" id="rt-per" style="margin:6px 0 0"></p></div>
-        <div class="card" style="margin-top:12px"><h3>Qué te deja cada tratamiento</h3><p class="hint">Lo cobrado menos materiales, lo que se llevó el profesional y lo que costó el sillón durante esas horas. Ordenado por lo que deja cada hora.</p>
+        <div class="card" style="margin-top:12px"><h3>Qué te deja cada tratamiento</h3><p class="hint">Lo cobrado menos materiales, lo que se llevó el profesional y lo que costó el sillón durante esas horas.</p>
+          <label style="display:flex;flex-direction:row;justify-content:flex-start;align-items:center;gap:4px 8px;flex-wrap:wrap;margin:8px 0"><span class="hint">Ordenar de mayor a menor por</span><select id="rt-orden" style="width:auto"><option value="hora">Lo que deja por hora</option><option value="queda">Lo que deja en total</option><option value="cantidad">Cantidad de turnos</option></select></label>
           <div class="tw" style="margin-top:6px"><table class="t"><thead><tr><th>Tratamiento</th><th style="text-align:right" class="desk-only">Cobrado</th><th style="text-align:right" class="desk-only">Materiales y lab.</th><th style="text-align:right" class="desk-only">Profesional</th><th style="text-align:right" class="desk-only">Sillón</th><th style="text-align:right">Queda</th><th style="text-align:right">Por hora</th></tr></thead><tbody id="rt-trat"></tbody></table></div><p class="hint" id="rt-calidad" style="margin-top:8px"></p></div>
         <div class="pcols" style="margin-top:12px">
           <div class="card"><h3>A dónde se fue la plata</h3><div id="rt-plata" style="margin-top:6px"></div></div>
@@ -429,6 +430,14 @@ body.has-full{overflow:hidden}
             </div>
             <div><p class="hint" style="margin:0;font-size:13px">Gastos de todos los meses, aproximados. Si un mes cargás el egreso real, vale ese y no se suma dos veces. Si no tenés ese gasto, poné 0.</p><table class="capas"><tbody id="rt-fijos"></tbody></table><p class="hint">Estos montos los ves solo vos.</p></div>
           </div></div>
+      </div>
+      <div id="fn-equipos" hidden>
+        <div class="pl-res" id="eq-res"></div>
+        <p class="hint" id="eq-nota" hidden style="margin:10px 0 0">Lo recuperado es todo lo que dejaron esos tratamientos desde que usás el equipo, ya sin materiales, profesionales, sueldos ni gastos. Sale de los cobros cargados en la app.</p>
+        <div class="cards" id="eq-list" style="margin-top:12px"></div>
+        <details class="card" style="margin-top:12px"><summary style="cursor:pointer">+ Equipo que compraste antes de usar la app</summary><p class="hint" style="margin-top:8px">Las compras nuevas no van acá: cargalas en + Egreso con la categoría "Equipamiento (inversión)" y aparecen solas.</p>
+          <form id="f-eqprev" style="display:flex;flex-direction:column;gap:10px;margin-top:8px;max-width:520px"><label>Equipo<input name="nombre" required autocomplete="off" placeholder="Ej: sillón, autoclave, escáner"></label><div class="row"><label>Fecha de compra<input name="fecha" type="date" required></label><label>Precio ($)<input name="monto" type="number" min="1" step="1" inputmode="numeric" required></label></div><button class="btn" style="align-self:flex-start">Agregar</button></form></details>
+        <p class="hint" style="margin-top:8px">Los ajustes de esta página los ves solo vos.</p>
       </div>
       <div id="fn-mis" hidden>
         <p class="hint">Esta página es privada: lo que cargues acá lo ves solo vos con tu usuario. Los números reales salen de tus cobros y tus turnos.</p>
@@ -828,6 +837,7 @@ import * as EST from './estratificacion.js';
 import { montarSonrisa, MIME_SONRISA } from './sonrisa.js';
 import { montarEspera, TPL_HUECO } from './espera.js';
 import { montarRentabilidad } from './rentabilidad.js';
+import { montarEquipos } from './amortizacion.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -2407,12 +2417,12 @@ async function pintarFinanzas(){
   if (!admin) fnVista='mis';
   $('#fn-vista').hidden = !admin;
   $$('#fn-vista button').forEach(b=>{ const on=b.dataset.v===fnVista; b.classList.toggle('on',on); b.classList.toggle('n',on); });
-  $('#fn-mov').hidden = fnVista!=='mov'; $('#fn-mis').hidden = fnVista!=='mis'; $('#fn-acc').hidden = fnVista!=='mov'; $('#fn-rent').hidden = fnVista!=='rent';
-  $('#fn-rango').hidden = fnF!=='rango';
+  $('#fn-mov').hidden = fnVista!=='mov'; $('#fn-mis').hidden = fnVista!=='mis'; $('#fn-acc').hidden = fnVista!=='mov'; $('#fn-rent').hidden = fnVista!=='rent'; $('#fn-equipos').hidden = fnVista!=='equipos'; $('#fn-f').hidden = fnVista==='equipos';
+  $('#fn-rango').hidden = fnF!=='rango' || fnVista==='equipos';
   if (fnF==='rango' && !$('#fn-d').value){ $('#fn-d').value=ymd(addDays(new Date(),-30)); $('#fn-h').value=ymd(new Date()); }
   $('#fn-aviso').hidden=true;
   if (!S.pacTodos) await cargarPacientes();
-  try{ if (fnVista==='mov') await pintarMovimientos(); else if (fnVista==='rent') await RENT.pintar(); else await pintarMisNumeros(); }
+  try{ if (fnVista==='mov') await pintarMovimientos(); else if (fnVista==='rent') await RENT.pintar(); else if (fnVista==='equipos') await EQUIPOS.pintar(); else await pintarMisNumeros(); }
   catch(e){ if (esFaltaTabla(e)){ $('#fn-aviso').textContent=FALTA_SQL; $('#fn-aviso').hidden=false; } else throw e; }
 }
 $('#fn-vista').addEventListener('click', e=>{ const b=e.target.closest('[data-v]'); if(!b) return; fnVista=b.dataset.v; if (fnVista==='rent' && fnF==='mes') marcarFn('12m'); pintarFinanzas().catch(err=>toast(errMsg(err),true)); });
@@ -2463,6 +2473,7 @@ function abrirMov(tipo){
   f.profesional_id.innerHTML = `<option value="">${tipo==='egreso'?'Consultorio (todos)':'Consultorio'}</option>`+S.prof.map(p=>`<option value="${p.id}">${esc(nombreProf(p))}</option>`).join('');
   f.fecha.value=ymd(new Date()); $('#d-mov').showModal(); setTimeout(()=>f.monto.focus(),50);
 }
+$('#f-mov').categoria.addEventListener('change', e=>{ if (mvTipo==='egreso' && perfil.rol==='admin' && e.target.value==='Equipamiento (inversión)') $('#mv-hint').textContent='Aparece solo en Finanzas → Equipos, con lo que falta para amortizarlo. Si es una cuota, poné el mismo nombre del equipo en el detalle.'; });
 $('#fn-egr').onclick=()=>abrirMov('egreso');
 $('#fn-ing').onclick=()=>abrirMov('ingreso');
 $('#mv-cancel').onclick=()=>$('#d-mov').close();
@@ -2544,7 +2555,9 @@ function guardarMis(){ clearTimeout(mnT); $('#mn-est').textContent='Guardando…
 
 /* ---------- RENTABILIDAD (rentabilidad.js): solo administradores ---------- */
 const RENT = montarRentabilidad({ $, esc, q, S, toast, errMsg, plata:$$$, nombreProf, profById, todas, cargarMis, guardarMis, rango:rangoFn,
-  get sb(){ return sb; }, get perfil(){ return perfil; }, get mis(){ return mnDatos; } });
+  get sb(){ return sb; }, get perfil(){ return perfil; }, get mis(){ return mnDatos; }, equipos: movs => EQUIPOS.paraRentabilidad(movs) });
+/* ---------- EQUIPOS (amortizacion.js): cuánto falta para amortizar cada compra ---------- */
+const EQUIPOS = montarEquipos({ $, esc, S, toast, errMsg, plata:$$$, todas, cargarMis, guardarMis, datosRent: () => RENT.datos(), get mis(){ return mnDatos; } });
 
 /* ---------- ARANCELES (Ajustes) ---------- */
 let arcT={};
