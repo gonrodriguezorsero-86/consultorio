@@ -125,9 +125,11 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
   TP.forEach(t => { const x = fam(t.fam); x.turnos++; x.horas += hs(t); });
   // Benty no dice quién hizo el trabajo y muchos cobros llegaron a nombre de otro: vale quien atendió ese tratamiento
   const igual = (a, b) => a === b || ([CONSULTA, LIMPIEZA].includes(a) && [CONSULTA, LIMPIEZA].includes(b));
+  // coronas, implantes y placas llevan varias visitas: quien pega un provisorio no es quien hizo el trabajo
+  const conAutor = n => n !== SIN && (n === NINOS || !CON_LAB.includes(n) || n === 'Ortodoncia');
   let corregidos = 0;
   P.filter(p => /^benty/i.test(p.concepto || '')).forEach(p => {
-    const n = famPago(p), t0 = +dia(p.fecha), l = n === SIN ? [] : (turnosDe.get(p.paciente_id) || []).filter(t => t.prof && igual(t.fam, n)).map(t => ({ ...t, q: Math.round(Math.abs(+dia(t.f) - t0) / 864e5) })).filter(t => t.q <= 45);
+    const n = famPago(p), t0 = +dia(p.fecha), l = !conAutor(n) ? [] : (turnosDe.get(p.paciente_id) || []).filter(t => t.prof && igual(t.fam, n)).map(t => ({ ...t, q: Math.round(Math.abs(+dia(t.f) - t0) / 864e5) })).filter(t => t.q <= 45);
     const min = Math.min(...l.map(t => t.q)), quien = [...new Set(l.filter(t => t.q === min).map(t => t.prof))];
     if (quien.length === 1 && quien[0] !== p.profesional_id){ p.profesional_id = quien[0]; corregidos++; }
   });
