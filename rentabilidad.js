@@ -259,10 +259,9 @@ export function montarRentabilidad(app){
   const dueno = () => { const propio = app.S.prof.some(p => p.id === app.perfil.profesional_id) ? app.perfil.profesional_id : null; const d = datos().dueno; return app.S.prof.some(p => p.id === d) ? d : propio; };
   const casa = () => suma(app.mis.pers || [], g => num(g.v)) + num(app.mis.ahorro);
 
-  async function pintar(){
-    const yo = ++turno, [d, h] = rango(), D = new Date(d + 'T00:00:00'), H = new Date(h + 'T23:59:59');
+  async function traer(d, h){
+    const D = new Date(d + 'T00:00:00'), H = new Date(h + 'T23:59:59');
     const mas = (x, n) => { const y = new Date(x); y.setDate(y.getDate() + n); return y; };
-    if (!ult) $('#rt-diag').textContent = 'Haciendo las cuentas…';
     await cargarMis();
     const [pagos, movs, equipos, turnos] = await Promise.all([
       todas('pagos', 'id,fecha,monto,concepto,paciente_id,profesional_id,turno_id', x => x.gte('fecha', ymd(mas(D, -75))).lte('fecha', ymd(mas(H, 75))).order('id')),
@@ -270,13 +269,23 @@ export function montarRentabilidad(app){
       todas('movimientos', 'id,fecha,tipo,categoria,concepto,monto,profesional_id,turno_id', x => x.eq('categoria', EQUIPO).lt('fecha', d).gte('fecha', ymd(mas(D, -31 * MES_VIDA_EQUIPO))).order('id')),
       todas('turnos', 'id,inicio,fin,estado,motivo,cierre,paciente_id,profesional_id', x => x.gte('inicio', mas(D, -75).toISOString()).lte('inicio', mas(H, 75).toISOString()).order('id'))
     ]);
+    return { d, h, pagos, movs: movs.concat(equipos), turnos };
+  }
+  const cuenta = c => calcular({ ...c, profs: app.S.prof, datos: { ...datos(), dueno: dueno() }, personal: casa() });
+  // la misma cuenta que muestra la pantalla, para otro período (la usa el asesor)
+  const resumen = async (d, h) => cuenta(await traer(d, h));
+
+  async function pintar(){
+    const yo = ++turno;
+    if (!ult) $('#rt-diag').textContent = 'Haciendo las cuentas…';
+    const c = await traer(...rango());
     if (yo !== turno) return;
-    crudo = { d, h, pagos, movs: movs.concat(equipos), turnos };
+    crudo = c;
     dibujar(true);
   }
   function dibujar(conDatos){
     if (!crudo) return;
-    const r = ult = calcular({ ...crudo, profs: app.S.prof, datos: { ...datos(), dueno: dueno() }, personal: casa() });
+    const r = ult = cuenta(crudo);
     resultados(r); if (conDatos) formulario(r);
   }
 
@@ -384,5 +393,5 @@ export function montarRentabilidad(app){
       catch(err){ t.value = ''; toast(errMsg(err), true); }
     }
   });
-  return { pintar };
+  return { pintar, resumen, dueno };
 }

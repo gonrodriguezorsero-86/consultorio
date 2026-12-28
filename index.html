@@ -304,6 +304,7 @@ body.has-full{overflow:hidden}
     <button class="btn acc" id="b-nuevo">+ Turno</button>
   </header>
   <div id="resp-aviso" hidden></div>
+  <div id="ases-aviso" hidden></div>
   <main>
     <!-- AGENDA -->
     <section id="v-agenda">
@@ -389,7 +390,7 @@ body.has-full{overflow:hidden}
     <!-- FINANZAS -->
     <section id="v-finanzas" hidden>
       <div class="toolbar">
-        <div class="sw" id="fn-vista"><button data-v="mov" class="on n">Ingresos y egresos</button><button data-v="rent">Rentabilidad</button><button data-v="mis">Mis números 🔒</button></div>
+        <div class="sw" id="fn-vista"><button data-v="mov" class="on n">Ingresos y egresos</button><button data-v="rent">Rentabilidad</button><button data-v="ases">Asesor</button><button data-v="mis">Mis números 🔒</button></div>
         <div class="seg" id="fn-f"><button data-f="mes" class="on">Este mes</button><button data-f="mesant">Mes anterior</button><button data-f="12m">Últimos 12 meses</button><button data-f="anio">Año</button><button data-f="rango">Fechas</button></div>
         <span id="fn-rango" hidden><input type="date" id="fn-d" style="width:auto"> a <input type="date" id="fn-h" style="width:auto"></span>
         <span style="flex:1"></span>
@@ -424,6 +425,29 @@ body.has-full{overflow:hidden}
             </div>
             <div><p class="hint" style="margin:0;font-size:13px">Gastos de todos los meses, aproximados. Si un mes cargás el egreso real, vale ese y no se suma dos veces. Si no tenés ese gasto, poné 0.</p><table class="capas"><tbody id="rt-fijos"></tbody></table><p class="hint">Estos montos los ves solo vos.</p></div>
           </div></div>
+      </div>
+      <div id="fn-ases" hidden>
+        <p class="hint" id="as-falta" hidden style="background:var(--soft);color:var(--ink);border-radius:10px;padding:10px 12px;margin-bottom:10px"></p>
+        <div class="pl-res" id="as-res"></div>
+        <div class="card" style="margin-top:12px"><h3>Qué te conviene hacer</h3><div id="as-consejos"></div><p class="hint" id="as-per"></p></div>
+        <div class="pcols" style="margin-top:12px">
+          <div class="card"><h3>Tus datos</h3><p class="hint">Los ves solo vos y se guardan solos.</p>
+            <form id="f-ases" style="display:flex;flex-direction:column;gap:10px;margin-top:8px">
+              <label>Plata guardada hoy, en pesos (banco, billeteras y efectivo)<input name="saldo" type="number" min="0" step="1000" inputmode="numeric" placeholder="$"></label>
+              <p class="hint" id="as-saldo-f"></p>
+              <div><span class="hint">Deudas que estás pagando</span><table class="capas"><tbody id="as-deudas"></tbody></table><button type="button" class="link" id="as-add" style="font-size:13px">+ Agregar deuda</button></div>
+              <p class="hint">El CFT es el costo total del crédito por año: figura en el resumen o en el contrato. Las cuotas cargalas como egreso para que se descuenten de lo que sobra.</p>
+            </form></div>
+          <div class="card"><h3>¿Querés comprar algo?</h3><p class="hint">Un equipo, un sillón, una reforma: ahorrar o sacar un crédito.</p>
+            <form id="f-ascompra" style="display:flex;flex-direction:column;gap:10px;margin-top:8px">
+              <div class="row"><label>Precio al contado<input name="precio" type="number" min="0" step="1000" inputmode="numeric" placeholder="$"></label><label>Cuotas<input name="cuotas" type="number" min="1" max="120" step="1" inputmode="numeric" placeholder="12"></label></div>
+              <div class="row"><label>CFT que te ofrecen (% anual)<input name="cft" type="number" min="0" step="0.1" inputmode="decimal"></label><label>Cuánto te dejaría por mes<input name="deja" type="number" min="0" step="1000" inputmode="numeric" placeholder="Si no sabés, vacío"></label></div>
+            </form>
+            <div id="as-compra-out" style="margin-top:12px"></div></div>
+          <div class="card"><h3>Dónde rinde la plata hoy</h3><p class="hint">Tasa anual. "En un año" es si vas renovando.</p><table class="t" style="margin-top:6px"><tbody id="as-ahorro"></tbody></table><p class="hint" id="as-grandes" style="margin-top:8px"></p></div>
+          <div class="card"><h3>Cuánto cuesta un crédito hoy</h3><p class="hint">Préstamos para quien trabaja por su cuenta. CFT por año, con intereses, impuestos y gastos.</p><table class="t" style="margin-top:6px"><tbody id="as-cred"></tbody></table><p class="hint" id="as-lineas" style="margin-top:8px"></p></div>
+        </div>
+        <p class="hint" id="as-fuente" style="margin-top:10px"></p>
       </div>
       <div id="fn-mis" hidden>
         <p class="hint">Esta página es privada: lo que cargues acá lo ves solo vos con tu usuario. Los números reales salen de tus cobros y tus turnos.</p>
@@ -821,6 +845,7 @@ import * as ODO from './odontograma.js';
 import * as EST from './estratificacion.js';
 import { montarEspera, TPL_HUECO } from './espera.js';
 import { montarRentabilidad } from './rentabilidad.js';
+import { montarAsesor } from './asesor.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -859,7 +884,7 @@ function conectar(){
   // La sesión vive solo mientras la ventana está abierta: al cerrarla hay que volver a ingresar.
   try{ Object.keys(localStorage).filter(k=>/^sb-.*-auth-token/.test(k)).forEach(k=>localStorage.removeItem(k)); }catch(e){}
   sb = createClient(conn.url, conn.key, { auth:{ persistSession:true, autoRefreshToken:true, storage: window.sessionStorage } });
-  sb.auth.onAuthStateChange((ev, ses) => { if (ev==='SIGNED_OUT') { me=null; if(rxAuto){ rxAuto.cerrar(); rxAuto=null; } show('#v-login'); } });
+  sb.auth.onAuthStateChange((ev, ses) => { if (ev==='SIGNED_OUT') { me=null; clearTimeout(mnT); mnDatos=null; ASES.limpiar(); if(rxAuto){ rxAuto.cerrar(); rxAuto=null; } show('#v-login'); } });
 }
 $('#s-ok').onclick = async () => {
   let url=$('#s-url').value.trim().replace(/\/(rest|auth)\/v1.*$/,'').replace(/\/+$/,''); if(/^[a-z0-9]{20}$/.test(url)) url='https://'+url+'.supabase.co'; const key=$('#s-key').value.trim();
@@ -900,6 +925,7 @@ async function entrar(){
   await cargarBase();
   rxAutomaticas();
   respaldos(m=>m.avisar(respCtx()));
+  setTimeout(()=>ASES.avisar().catch(e=>console.warn('Asesor:', e.message)), 1500);
   if (location.hash==='#copia-benty'){ irA('agenda'); avisarBentyListo(); return; }
   irA(LS.get('rn_tab','agenda'));
 }
@@ -956,7 +982,7 @@ function aplicarSede(){
   S.pacientes = new Map(); S.pacTodos = false; cumplesCache = null;
   pintarProfSelects();
 }
-$('#h-sede-sel').onchange = e => { sedeId = e.target.value; aplicarSede(); rxAutomaticas(); irA(vista); };
+$('#h-sede-sel').onchange = e => { sedeId = e.target.value; aplicarSede(); ASES.limpiar(); rxAutomaticas(); irA(vista); };
 // S.pacTodos: ya está la lista completa de la sede (la agenda carga solo los pacientes de los turnos que muestra)
 async function cargarPacientes(){
   const sede=sedeId, all=[]; let from=0;
@@ -2378,12 +2404,12 @@ async function pintarFinanzas(){
   if (!admin) fnVista='mis';
   $('#fn-vista').hidden = !admin;
   $$('#fn-vista button').forEach(b=>{ const on=b.dataset.v===fnVista; b.classList.toggle('on',on); b.classList.toggle('n',on); });
-  $('#fn-mov').hidden = fnVista!=='mov'; $('#fn-mis').hidden = fnVista!=='mis'; $('#fn-acc').hidden = fnVista!=='mov'; $('#fn-rent').hidden = fnVista!=='rent';
-  $('#fn-rango').hidden = fnF!=='rango';
+  $('#fn-mov').hidden = fnVista!=='mov'; $('#fn-mis').hidden = fnVista!=='mis'; $('#fn-acc').hidden = fnVista!=='mov'; $('#fn-rent').hidden = fnVista!=='rent'; $('#fn-ases').hidden = fnVista!=='ases'; $('#fn-f').hidden = fnVista==='ases';
+  $('#fn-rango').hidden = fnF!=='rango' || fnVista==='ases';
   if (fnF==='rango' && !$('#fn-d').value){ $('#fn-d').value=ymd(addDays(new Date(),-30)); $('#fn-h').value=ymd(new Date()); }
   $('#fn-aviso').hidden=true;
   if (!S.pacTodos) await cargarPacientes();
-  try{ if (fnVista==='mov') await pintarMovimientos(); else if (fnVista==='rent') await RENT.pintar(); else await pintarMisNumeros(); }
+  try{ if (fnVista==='mov') await pintarMovimientos(); else if (fnVista==='rent') await RENT.pintar(); else if (fnVista==='ases') await ASES.pintar(); else await pintarMisNumeros(); }
   catch(e){ if (esFaltaTabla(e)){ $('#fn-aviso').textContent=FALTA_SQL; $('#fn-aviso').hidden=false; } else throw e; }
 }
 $('#fn-vista').addEventListener('click', e=>{ const b=e.target.closest('[data-v]'); if(!b) return; fnVista=b.dataset.v; if (fnVista==='rent' && fnF==='mes') marcarFn('12m'); pintarFinanzas().catch(err=>toast(errMsg(err),true)); });
@@ -2516,6 +2542,12 @@ function guardarMis(){ clearTimeout(mnT); $('#mn-est').textContent='Guardando…
 /* ---------- RENTABILIDAD (rentabilidad.js): solo administradores ---------- */
 const RENT = montarRentabilidad({ $, esc, q, S, toast, errMsg, plata:$$$, nombreProf, profById, todas, cargarMis, guardarMis, rango:rangoFn,
   get sb(){ return sb; }, get perfil(){ return perfil; }, get mis(){ return mnDatos; } });
+
+/* ---------- ASESOR (asesor.js): qué hacer con la plata que queda ---------- */
+const ASES = montarAsesor({ $, esc, plata:$$$, cargarMis, guardarMis, LS, resumen:RENT.resumen, dueno:RENT.dueno,
+  ultimoPago: async () => ((await q(sb.from('pagos').select('fecha').eq('sede_id', sedeId).lte('fecha', ymd(new Date())).order('fecha', { ascending:false }).limit(1)))[0]||{}).fecha,
+  abrir: () => { fnVista='ases'; irA('finanzas'); },
+  get admin(){ return !!perfil && perfil.rol==='admin'; }, get mis(){ return mnDatos; } });
 
 /* ---------- ARANCELES (Ajustes) ---------- */
 let arcT={};
