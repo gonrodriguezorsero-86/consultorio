@@ -243,6 +243,12 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
 }
 
 /* ---------- pantalla ---------- */
+// siempre de mayor a menor; por hora, los que tienen pocos datos van al final porque el número todavía no dice mucho
+const ORDEN = {
+  hora: (a, b) => a.pocos - b.pocos || b.porHora - a.porHora,
+  queda: (a, b) => b.queda - a.queda,
+  cantidad: (a, b) => b.turnos - a.turnos || b.horas - a.horas
+};
 export function montarRentabilidad(app){
   const { $, esc, q, toast, errMsg, plata, nombreProf, profById, todas, cargarMis, guardarMis, rango } = app;
   let ult = null, crudo = null, turno = 0, tPct = {};
@@ -308,7 +314,9 @@ export function montarRentabilidad(app){
     $('#rt-prof').innerHTML = r.profesionales.map(p => `<tr><td><b>${esc(nombre(p.id))}</b>${p.modo === 'falta' || p.falta.length ? '<div class="hint" style="color:var(--bad)">falta cuánto se lleva</div>' : p.modo === 'trabajo' && !p.llevo ? '<div class="hint">sin pagos cargados</div>' : ''}${p.ajeno ? '<div class="hint">lo que le pagás incluye trabajos que cobrás vos</div>' : p.suma == null || p.modo === 'falta' || p.falta.length ? '' : `<div class="hint">Te suma <b style="color:var(${p.suma < 0 ? '--bad' : '--ok'})">${signo(p.suma)}</b>${p.horas ? ` · ${h1(p.juntos)} h mientras vos atendés, ${h1(p.solo)} h con el consultorio abierto solo para esa persona` : ''}</div>`}</td><td style="text-align:right" class="desk-only">${h1(p.horas)}</td><td style="text-align:right;white-space:nowrap" class="desk-only">${plata(p.cobrado)}</td><td style="text-align:right;white-space:nowrap">${p.modo === 'dueno' ? '—' : signo(p.llevo)}</td><td style="text-align:right;white-space:nowrap"><b>${signo(p.queda)}</b></td></tr>`).join('')
       || '<tr><td colspan="5" class="hint">Sin turnos ni cobros.</td></tr>';
 
-    $('#rt-trat').innerHTML = r.tratamientos.map(t => `<tr${t.pocos ? ' style="opacity:.55"' : ''}><td><b>${esc(t.n)}</b><div class="hint">${t.turnos} ${t.turnos === 1 ? 'turno' : 'turnos'} · ${h1(t.horas)} h${t.pocos && t.n !== SIN ? ' · pocos datos' : ''}</div></td><td class="desk-only" style="text-align:right">${plata(t.cobrado)}</td><td style="text-align:right" class="desk-only">${signo(t.mat)}</td><td style="text-align:right" class="desk-only">${signo(t.prof)}</td><td style="text-align:right" class="desk-only">${signo(t.sillon)}</td><td style="text-align:right;white-space:nowrap">${signo(t.queda)}</td><td style="text-align:right;white-space:nowrap"><b style="color:var(${t.porHora < 0 ? '--bad' : '--ok'})">${t.horas ? signo(t.porHora) : '—'}</b></td></tr>`).join('')
+    const orden = ORDEN[datos().orden] ? datos().orden : 'hora';
+    $('#rt-orden').value = orden;
+    $('#rt-trat').innerHTML = r.tratamientos.slice().sort((a, b) => (a.n === SIN) - (b.n === SIN) || ORDEN[orden](a, b)).map(t => `<tr${t.pocos ? ' style="opacity:.55"' : ''}><td><b>${esc(t.n)}</b><div class="hint">${t.turnos} ${t.turnos === 1 ? 'turno' : 'turnos'} · ${h1(t.horas)} h${t.pocos && t.n !== SIN ? ' · pocos datos' : ''}</div></td><td class="desk-only" style="text-align:right">${plata(t.cobrado)}</td><td style="text-align:right" class="desk-only">${signo(t.mat)}</td><td style="text-align:right" class="desk-only">${signo(t.prof)}</td><td style="text-align:right" class="desk-only">${signo(t.sillon)}</td><td style="text-align:right;white-space:nowrap">${signo(t.queda)}</td><td style="text-align:right;white-space:nowrap"><b style="color:var(${t.porHora < 0 ? '--bad' : '--ok'})">${t.horas ? signo(t.porHora) : '—'}</b></td></tr>`).join('')
       || '<tr><td colspan="7" class="hint">Sin datos en este período.</td></tr>';
     $('#rt-calidad').textContent = (r.turnos ? (r.exactos === r.turnos ? 'Todos los turnos tienen el tratamiento confirmado al cerrarlos.' : `Es aproximado: ${r.exactos} de ${r.turnos} turnos se cerraron en la app con su tratamiento. En el resto lo deduce del motivo del turno y del cobro. Los materiales sin turno se reparten según lo cobrado, y el laboratorio solo entre los trabajos que lo usan.`) : '')
       + (r.corregidos ? ` ${r.corregidos === 1 ? 'Un cobro copiado de Benty figuraba' : r.corregidos + ' cobros copiados de Benty figuraban'} a nombre de otro profesional: acá cuentan para quien atendió el tratamiento.` : '');
@@ -358,6 +366,7 @@ export function montarRentabilidad(app){
   });
   caja.addEventListener('change', async e => {
     const t = e.target, tr = t.closest('tr');
+    if (t.id === 'rt-orden'){ datos().orden = t.value; guardarMis(); dibujar(); }
     if (t.id === 'rt-dueno'){ datos().dueno = t.value || null; guardarMis(); dibujar(true); }
     if ('modo' in t.dataset){
       const id = tr.dataset.id, dt = datos();
