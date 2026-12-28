@@ -645,6 +645,12 @@ create policy benty_sync on public.config for all to authenticated
   using (public.es_personal() and clave like 'benty\_%') with check (public.es_personal() and clave like 'benty\_%');
 select 'etapa 8 lista' as estado;
 
+-- Etapa 12 · Solo los administradores pueden borrar pacientes (al borrar uno se van también su historia, odontograma, archivos, planes y pagos)
+-- No depende de las etapas 9 a 11. "restrictive" se suma a la regla por sede: para borrar hay que cumplir las dos.
+drop policy if exists borrar_solo_admin on public.pacientes;
+create policy borrar_solo_admin on public.pacientes as restrictive for delete to authenticated using (public.es_admin());
+select 'etapa 12 lista' as estado;
+
 -- Etapa 9 · Avisos a recepción en tiempo real (el profesional marca "Terminé" y a la secretaria le aparece el aviso para cobrar)
 do $$ begin
   if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='turnos') then
