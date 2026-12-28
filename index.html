@@ -308,6 +308,7 @@ body.has-full{overflow:hidden}
     <button class="btn ghost" id="rx-chip" style="border-color:var(--bad);color:var(--bad)" hidden></button>
     <button class="btn acc" id="b-nuevo">+ Turno</button>
   </header>
+  <div id="resp-aviso" hidden></div>
   <main>
     <!-- AGENDA -->
     <section id="v-agenda">
@@ -516,6 +517,7 @@ body.has-full{overflow:hidden}
           <input type="file" id="rx-dir" webkitdirectory directory multiple>
           <div id="rx-prev"></div>
         </div>
+        <div class="card" style="display:flex;flex-direction:column;gap:10px" id="resp-card" hidden></div>
         <div class="card" style="display:flex;flex-direction:column;gap:10px" id="gc-card">
           <h3>Google Calendar</h3>
           <p class="hint">Cada turno aparece como "Ocupado – consultorio" (sin datos del paciente) en el calendario "RN · Turnos". Lo que se cargue en "RN · Familia" bloquea la agenda.</p>
@@ -874,6 +876,7 @@ async function entrar(){
   perfil = data; show('#v-app');
   await cargarBase();
   rxAutomaticas();
+  respaldos(m=>m.avisar(respCtx()));
   if (location.hash==='#copia-benty'){ irA('agenda'); avisarBentyListo(); return; }
   irA(LS.get('rn_tab','agenda'));
 }
@@ -2610,6 +2613,8 @@ async function pintarAjustes(){
   $('#imp-card').hidden = !admin;
   pintarCopiaBenty().catch(()=>{});
   $('#rx-card').hidden = !admin;
+  $('#resp-card').hidden = !admin;
+  respaldos(m=>m.pintar(respCtx()));
   if (admin){
     S.personal = await q(sb.from('personal').select('*').order('creado'));
     $('#usr-list').innerHTML = S.personal.map(u=>{ const yo=u.user_id===me.id;
@@ -2632,6 +2637,9 @@ async function pintarAjustes(){
   pintarGoogle();
   pintarAranceles().catch(()=>{});
 }
+// respaldos automáticos (respaldos.js): solo los ve el administrador
+const respCtx = () => ({ sb, esc, toast, errMsg, admin:!!perfil&&perfil.rol==='admin', irAjustes:()=>irA('ajustes') });
+function respaldos(fn){ import('./respaldos.js').then(fn).catch(e=>console.warn('Respaldos:', e.message)); }
 async function pintarGoogle(){
   const box=$('#gc-list');
   const profs = perfil.rol==='admin' ? S.prof : S.prof.filter(p=>p.id===perfil.profesional_id);
@@ -2722,6 +2730,9 @@ async function iniciar(){
 (()=>{ const u=new URL(location.href); const g=u.searchParams.get('gcal'); if(!g) return;
   const msg={ok:'Google Calendar conectado. Ya se copiaron tus próximos turnos.', cancelado:'No se conectó Google Calendar.', error:'No se pudo conectar Google Calendar: '+(u.searchParams.get('msg')||'')}[g]||'';
   setTimeout(()=>toast(msg, g!=='ok'), 800); LS.set('rn_tab','ajustes'); u.searchParams.delete('gcal'); u.searchParams.delete('msg'); history.replaceState(null,'',u.pathname+u.search); })();
+(()=>{ const u=new URL(location.href); const g=u.searchParams.get('respaldo'); if(!g) return;
+  const msg={ok:'Google Drive conectado. El primer respaldo se hace solo, dentro de las próximas horas.', cancelado:'No se conectó Google Drive.', error:'No se pudo conectar Google Drive: '+(u.searchParams.get('msg')||'')}[g]||'';
+  setTimeout(()=>toast(msg, g!=='ok'), 800); LS.set('rn_tab','ajustes'); u.searchParams.delete('respaldo'); u.searchParams.delete('msg'); history.replaceState(null,'',u.pathname+u.search); })();
 if (conn) conectar();
 iniciar();
 /* ---------- RADIOGRAFÍAS DE HANDYDENTIST ---------- */
