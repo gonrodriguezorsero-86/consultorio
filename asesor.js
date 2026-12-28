@@ -109,6 +109,26 @@ export function evaluarCompra({ precio, cuotas, cft, deja = 0 }, { sobra, libre,
   return { ...base, v:'ahorrar' };
 }
 
+/* ---------- Caja de Odontólogos de la Provincia de Buenos Aires ---------- */
+// La Caja no publica un dato diario: esto sale de su página y de su reglamento, y hay que revisarlo a mano.
+// De la línea común no publica la tasa (es variable y la fija el Directorio).
+export const CAJA = { visto:'2026-12-28', url:'https://www.cajaodo.org.ar/prestamos/', min:15e6, max:20e6, cuotas:24, tna:0.24, aporte:0.02 };
+const DIAS_CAJA = 120;
+// costo anual contando el aporte al fondo que se descuenta de lo que te dan
+export function cftCon(tna, n, aporte){
+  const cuota = cuotaDe(1, Math.pow(1 + tna / 12, 12) - 1, n);
+  let a = 0, b = 10;
+  for (let k = 0; k < 60; k++){ const x = (a + b) / 2; if (cuotaDe(1 - aporte, x, n) < cuota) a = x; else b = x; }
+  return (a + b) / 2;
+}
+export const cajaVigente = (hoy = new Date()) => (hoy - dia(CAJA.visto)) / 864e5 <= DIAS_CAJA;
+/* qué costo usar si no escribiste el CFT: el de la Caja cuando la compra entra en su línea, si no el más barato de los bancos */
+export function referencia(precio, cuotas, m, hoy = new Date()){
+  if (cajaVigente(hoy) && precio >= CAJA.min && precio <= CAJA.max && (!cuotas || cuotas === CAJA.cuotas)) return { cft: cftCon(CAJA.tna, CAJA.cuotas, CAJA.aporte), cuotas: CAJA.cuotas, de:'el de la Caja de Odontólogos' };
+  const c = m && !m.viejas && m.creditos[0];
+  return c ? { cft: c.cft, cuotas: cuotas || 12, de:'el más barato de los bancos' } : null;
+}
+
 /* ---------- pantalla ---------- */
 const HORAS_CACHE = 6;
 const LINEAS = [
@@ -169,6 +189,13 @@ export function montarAsesor(app){
     formulario(); dibujar();
   }
 
+  function credito(caja){
+    const banco = m && !m.viejas && m.creditos[0], inf = m && m.inflacion != null ? `, contra ${pc(m.inflacion)} de inflación esperada` : '';
+    const bancos = banco ? `El préstamo más barato de los bancos cuesta ${pc(banco.cft)} por año con todo incluido${inf}.` : '';
+    if (!cajaVigente()) return bancos && caja('dato', 'Crédito: solo para algo que deje más de lo que cuesta', bancos + ' Preguntá también en la Caja de Odontólogos. Probá tu compra acá abajo.');
+    const cft = cftCon(CAJA.tna, CAJA.cuotas, CAJA.aporte), cuota = cuotaDe(CAJA.min, Math.pow(1 + CAJA.tna / 12, 12) - 1, CAJA.cuotas);
+    return caja('dato', 'Si vas a sacar un crédito, preguntá primero en la Caja de Odontólogos', `Tiene un préstamo especial de ${plata(CAJA.min)} a ${plata(CAJA.max)} al ${pc(CAJA.tna)} fijo, en ${CAJA.cuotas} cuotas: cerca de ${pc(cft)} por año con el aporte que descuentan. ${bancos} La cuota por ${plata(CAJA.min)} es de ${plata(cuota)}: ${cuota <= a.cuotaMax ? 'entra en lo que podés pagar' : 'pasa de lo que podés pagar sin ajustarte'}. El cupo es limitado y no se puede cancelar antes. Sirve si lo que comprás deja más de lo que cuesta.`);
+  }
   function dibujar(){
     if (!r){ $('#as-res').innerHTML = ''; $('#as-consejos').innerHTML = '<p>Todavía no hay cobros cargados, así que no puedo calcular lo que queda.</p>'; pintarMercado(); return; }
     const pers = personal(); a = aconsejar({ r, personal: pers, meta: num(app.mis.ahorro), plan: plan(), m });
@@ -188,7 +215,7 @@ export function montarAsesor(app){
       colchon: () => caja('bien', 'Usá lo guardado como reserva y que rinda mientras tanto', `Te faltan ${plata(c.falta)} para tener ${MESES_COLCHON} meses de gastos cubiertos${c.meses ? `; a este ritmo llegás en ${c.meses} ${c.meses === 1 ? 'mes' : 'meses'}` : ''}. Hasta ahí no la inmovilices.${rinde(c.opcion, c.monto)}`),
       invertir: () => caja('bien', `Podés invertir ${plata(c.monto)}`, `Ya tenés cubiertos ${MESES_COLCHON} meses de gastos y esto es lo que pasa de ahí.${rinde(c.opcion, c.monto)}${real(c.opcion)}${c.larga && c.larga !== c.opcion && c.larga.tea > c.opcion.tea ? ` Lo que no vayas a necesitar por unos meses puede ir a una letra del Tesoro (${esc(c.larga.n.split(' ').pop())}, ${pc(c.larga.tna)} anual).` : ''}`),
       sobra: () => caja('bien', `Te quedan unos ${plata(c.monto)} por mes para ahorrar`, `Es el promedio de los últimos 3 meses completos.${c.meta ? (c.cubre ? ` Alcanza para tu meta de ahorro de ${plata(c.meta)}.` : ` Tu meta es ${plata(c.meta)}: faltan ${plata(c.meta - c.monto)}.`) : ''}`)
-    })[c.k]()).join('') + (m && m.creditos.length && !m.viejas && a.sobra > 0 ? caja('dato', 'Crédito: solo para algo que deje más de lo que cuesta', `El préstamo más barato de la lista cuesta ${pc(m.creditos[0].cft)} por año con todo incluido${m.inflacion != null ? `, contra ${pc(m.inflacion)} de inflación esperada` : ''}. Probá tu compra acá abajo.`) : '');
+    })[c.k]()).join('') + (a.sobra > 0 ? credito(caja) : '');
     const falta = [];
     if (per.viejo) falta.push(`Los cobros están cargados completos hasta el ${fecha(per.h)}, así que esto no refleja lo último.`);
     if (r.faltan.pct.length || r.faltan.fijos.length || r.sinNombre.length) falta.push('Faltan datos en Rentabilidad: el resultado puede ser menor.');
@@ -199,6 +226,10 @@ export function montarAsesor(app){
   }
 
   function pintarMercado(){
+    const v = cajaVigente();
+    $('#as-caja').innerHTML = `<tr><td><b>Caja de Odontólogos: préstamo especial</b><div class="hint">${plata(CAJA.min)} a ${plata(CAJA.max)} · ${CAJA.cuotas} cuotas fijas · dos garantes · cupo limitado</div></td><td style="text-align:right;white-space:nowrap"><b>${v ? pc(cftCon(CAJA.tna, CAJA.cuotas, CAJA.aporte)) : 'Consultar'}</b>${v ? `<div class="hint">${pc(CAJA.tna)} + aporte</div>` : ''}</td></tr>
+      <tr><td><b>Caja de Odontólogos: afiliados activos</b><div class="hint">$ 2.000.000 a $ 10.000.000 · 6 a 60 cuotas · uno o dos garantes</div></td><td style="text-align:right;white-space:nowrap"><b>Consultar</b><div class="hint">tasa variable</div></td></tr>`;
+    $('#as-caja-n').innerHTML = `Para la Caja: un año de afiliación, sin deudas ni declaraciones juradas atrasadas, y una cuota de hasta el 30% del ingreso que declaraste. <a href="${CAJA.url}" target="_blank" rel="noopener">Ver y simular en la Caja</a>. Visto el ${fecha(CAJA.visto)}${v ? '' : ': puede haber cambiado'}; esto no se actualiza solo.`;
     if (!m){ $('#as-ahorro').innerHTML = $('#as-cred').innerHTML = '<tr><td class="hint">No pude traer las tasas. Revisá internet y volvé a entrar.</td></tr>'; $('#as-fuente').textContent = $('#as-grandes').textContent = ''; return; }
     $('#as-ahorro').innerHTML = m.ahorro.map(o => `<tr><td><b>${esc(o.n)}</b><div class="hint">${esc(o.quien)}</div><div class="hint">${esc(o.detalle)}</div></td><td style="text-align:right;white-space:nowrap"><b>${pc(o.tna)}</b><div class="hint">${pc(o.tea)} en un año</div></td></tr>`).join('') || '<tr><td class="hint">Sin datos.</td></tr>';
     $('#as-grandes').textContent = m.grandes.length ? 'Plazo fijo en los bancos grandes: ' + m.grandes.map(x => x.n.replace('Banco ', '') + ' ' + pc(x.tna)).join(' · ') + '.' : '';
@@ -207,12 +238,13 @@ export function montarAsesor(app){
     $('#as-fuente').textContent = (m.viejas ? 'Ojo: estas tasas no están al día, así que no las uso para aconsejar. ' : '') + (m.fecha ? `Datos del Banco Central al ${fecha(m.fecha)} y tarifarios de los bancos, vía ArgentinaDatos. ` : '') + 'Es una guía: confirmá la tasa antes de operar y consultá a tu contador por los impuestos.';
   }
 
-  const ref = () => m && !m.viejas && m.creditos[0] ? m.creditos[0].cft : null;
+  const ref = () => { const c = plan().compra; return referencia(num(c.precio), num(c.cuotas), m); };
   function pintarCompra(){
-    const c = plan().compra, precio = num(c.precio), out = $('#as-compra-out'), escrito = c.cft !== '' && c.cft != null, cft = escrito ? num(c.cft) / 100 : ref();
+    const c = plan().compra, precio = num(c.precio), out = $('#as-compra-out'), escrito = c.cft !== '' && c.cft != null, rf = ref(), cft = escrito ? num(c.cft) / 100 : rf && rf.cft;
+    $('#f-ascompra').cft.placeholder = rf ? (Math.round(rf.cft * 1000) / 10).toLocaleString('es-AR') : '60';
     if (!(precio > 0)){ out.innerHTML = '<p class="hint">Poné el precio y te digo si conviene ahorrar o financiarlo.</p>'; return; }
     if (cft == null){ out.innerHTML = '<p class="hint">Poné el CFT que te ofrecen.</p>'; return; }
-    const v = evaluarCompra({ precio, cuotas: num(c.cuotas) || 12, cft, deja: num(c.deja) }, a, m && m.inflacion), mes = k => k + (k === 1 ? ' mes' : ' meses');
+    const v = evaluarCompra({ precio, cuotas: num(c.cuotas) || (escrito ? 12 : rf.cuotas), cft, deja: num(c.deja) }, { ...a, mejor: a.plazoFijo || a.mejor }, m && m.inflacion), mes = k => k + (k === 1 ? ' mes' : ' meses');
     const junta = v.junta == null ? 'Con lo que sobra hoy tardarías más de 5 años en juntarla.' : `La juntás en ${mes(v.junta)}.`;
     const t = {
       contado: ['ok', 'Compralo al contado', 'Te alcanza con lo que pasa de tu reserva, y el crédito cuesta más de lo que rinde esa plata.'],
@@ -221,7 +253,7 @@ export function montarAsesor(app){
       ahorrar: ['ok', 'Conviene ahorrar y comprarlo después', `${junta}${num(c.deja) ? '' : ' Si el equipo te va a dejar plata por mes, cargalo: puede cambiar la respuesta.'}`]
     }[v.v];
     out.innerHTML = `<div style="font:600 17px var(--head);color:var(--${t[0]})">${t[1]}</div><p style="margin:4px 0 8px;font-size:14px;line-height:1.5">${t[2]}</p>
-      <div class="item"><div class="t"><b>Cuota</b><span>${v.n} cuotas · CFT ${pc(cft)}${escrito ? '' : ' (el más barato de la lista)'}</span></div><b>${plata(v.cuota)}</b></div>
+      <div class="item"><div class="t"><b>Cuota</b><span>${v.n} cuotas · CFT ${pc(cft)}${escrito ? '' : ` (${rf.de})`}</span></div><b>${plata(v.cuota)}</b></div>
       <div class="item"><div class="t"><b>Total que pagás</b><span>${m && m.inflacion != null ? `en plata de hoy, ${v.extra >= 0 ? plata(v.extra) + ' más' : plata(-v.extra) + ' menos'} que al contado` : 'sin descontar inflación'}</span></div><b>${plata(v.total)}</b></div>`;
   }
 
@@ -234,7 +266,6 @@ export function montarAsesor(app){
     $('#as-saldo-f').textContent = p.saldoFecha ? 'Cargado el ' + fecha(p.saldoFecha) + '.' : '';
     const g = $('#f-ascompra');
     if (!g.contains(document.activeElement)) ['precio', 'cuotas', 'cft', 'deja'].forEach(k => g[k].value = p.compra[k] ?? '');
-    g.cft.placeholder = ref() == null ? '60' : (Math.round(ref() * 1000) / 10).toLocaleString('es-AR');
   }
   $('#f-ases').addEventListener('input', e => {
     const t = e.target, p = plan();
