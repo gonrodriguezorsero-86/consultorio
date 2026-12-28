@@ -108,6 +108,7 @@ main{padding:12px 16px calc(40px + env(safe-area-inset-bottom,0px));margin:0 aut
 .pcols{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;align-items:start}
 @media(max-width:1000px){.pcols{grid-template-columns:1fr}}
 .item .acts{display:flex;gap:6px;flex-shrink:0}
+@media(max-width:700px){#pd-ctl .item,#pd-huecos .item,#pd-esp .item,#d-hueco .item{flex-wrap:wrap;justify-content:flex-start}#pd-ctl .item .t,#pd-huecos .item .t,#pd-esp .item .t,#d-hueco .item .t{flex:1 0 100%}}
 .item.done .t b{text-decoration:line-through;color:var(--mut)}
 .pill{font-size:11px;border-radius:999px;padding:2px 8px;background:#efeee8;color:var(--mut);white-space:nowrap}
 .trbar{display:inline-block;width:46px;height:6px;border-radius:9px;background:#efeee8;vertical-align:1px;margin-right:6px;overflow:hidden}.trbar i{display:block;height:100%;background:var(--ok)}
@@ -331,7 +332,7 @@ body.has-full{overflow:hidden}
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button type="button" class="btn ghost" id="cd-cobro" style="padding:6px 10px">+ Cobro sin turno</button><button type="button" class="btn ghost" id="cd-egr" style="padding:6px 10px">+ Egreso</button></div>
             <div id="cd-pie" class="hint" style="margin-top:8px"></div>
             <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer"><input type="checkbox" id="cd-avisos" style="width:auto"> 🔔 Avisos de recepción en esta compu</label></div>
-          <div class="card" id="pend-side"><h3>Pendientes</h3><div id="ps-list" style="margin-top:6px"></div></div>
+          <div class="card" id="pend-side"><h3>Pendientes</h3><div id="ps-list" style="margin-top:6px"></div><div id="ps-esp" style="border-top:1px solid var(--line)"></div></div>
           <div class="card"><h3 id="r-ttl">Recordatorios para mañana</h3><div id="r-list" style="margin-top:6px"></div></div>
           <div class="card"><h3>Cumpleaños de hoy</h3><div id="c-list" style="margin-top:6px"></div></div>
           <div class="card"><h3>Resumen del día</h3><div id="d-res" style="margin-top:6px"></div></div>
@@ -344,6 +345,7 @@ body.has-full{overflow:hidden}
       <div class="toolbar">
         <div class="seg" id="pd-f"><button data-f="mias" class="on">Todas</button><button data-f="yo">Asignadas a mí</button><button data-f="hechas">Hechas</button></div>
         <span style="flex:1"></span>
+        <button class="btn ghost" id="pd-nesp">+ Lista de espera</button>
         <button class="btn ghost" id="pd-nturno">+ Turno por dar</button>
         <button class="btn ghost" id="pd-nlab">+ Trabajo de lab</button>
         <button class="btn" id="pd-ntarea">+ Tarea</button>
@@ -351,6 +353,9 @@ body.has-full{overflow:hidden}
       <div class="pcols">
         <div class="card"><h3>Turnos por dar</h3><p class="hint">Pacientes que esperan que les des turno.</p><div id="pd-turnos" style="margin-top:6px"></div></div>
         <div class="card"><h3>Para reprogramar</h3><p class="hint">Faltaron o cancelaron en los últimos 30 días y no tienen turno nuevo.</p><div id="pd-reprog" style="margin-top:6px"></div></div>
+        <div class="card"><h3>Huecos para cubrir</h3><p class="hint">Turnos cancelados de los próximos 14 días que siguen libres.</p><div id="pd-huecos" style="margin-top:6px"></div></div>
+        <div class="card"><h3>Lista de espera</h3><p class="hint">Pacientes que quieren venir antes si se libera un lugar.</p><div id="pd-esp" style="margin-top:6px"></div></div>
+        <div class="card"><h3>Controles vencidos <span id="pd-ctl-n"></span></h3><p class="hint">Más de 6 meses desde la última visita cargada en la app y sin turno dado. Arriba, los que vencieron hace menos.</p><div id="pd-ctl" style="margin-top:6px"></div></div>
         <div class="card"><h3>Laboratorio: por pedir y por recibir</h3><p class="hint">Coronas, placas, prótesis… pedidas a G3 o a otro laboratorio, hasta que se le entregan al paciente.</p><div id="pd-lab" style="margin-top:6px"></div></div>
         <div class="card"><h3>Tareas</h3><p class="hint">Cosas para hacer: llamar, pedir, cobrar, avisar.</p><div id="pd-tareas" style="margin-top:6px"></div></div>
       </div>
@@ -470,6 +475,7 @@ body.has-full{overflow:hidden}
           <label>Cumpleaños<textarea name="cumpleanos" rows="2"></textarea></label>
           <label>Control a los 6 meses<textarea name="control" rows="2"></textarea></label>
           <label>Seguimiento de presupuesto<textarea name="seguimiento" rows="2" placeholder="Hola {nombre}! Te escribo por el plan de tratamiento que te pasamos…"></textarea></label>
+          <label>Ofrecer un hueco (lista de espera)<textarea name="hueco" rows="3"></textarea></label>
           <button class="btn">Guardar</button>
         </form>
         <div class="card" style="display:flex;flex-direction:column;gap:10px">
@@ -547,6 +553,8 @@ body.has-full{overflow:hidden}
     <div class="acl" id="t-pac-l" hidden></div>
   </div>
   <div class="sel" id="t-pac-sel" hidden><span id="t-pac-n"></span><button type="button" class="link" id="t-pac-x">Cambiar</button></div>
+  <button type="button" class="link" id="t-ofrecer" style="align-self:flex-start" hidden>¿A quién le ofrezco este horario?</button>
+  <button type="button" class="link" id="t-adelantar" style="align-self:flex-start" hidden>Quiere venir antes: sumar a la lista de espera</button>
   <div class="row">
     <label>Fecha<input id="t-fecha" type="date" required></label>
     <label>Hora<input id="t-hora" type="time" step="300" required></label>
@@ -798,6 +806,7 @@ import CFG from './config.js';
 import * as ODO from './odontograma.js';
 import * as EST from './estratificacion.js';
 import { montarSonrisa, MIME_SONRISA } from './sonrisa.js';
+import { montarEspera, TPL_HUECO } from './espera.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -930,14 +939,15 @@ function aplicarSede(){
   S.cfg = { nombre:S.cons.nombre, sede:se.nombre, direccion:se.direccion||'', hora_desde:se.hora_desde||'13:00', hora_hasta:se.hora_hasta||'19:30', duracion:+se.duracion||30, dias:se.dias||[1,2,3,4,5] };
   $('#h-sede').textContent = se.nombre || 'Consultorio';
   S.prof = S.profAll.filter(p=>p.sede_id===sedeId);
-  S.pacientes = new Map(); cumplesCache = null;
+  S.pacientes = new Map(); S.pacTodos = false; cumplesCache = null;
   pintarProfSelects();
 }
 $('#h-sede-sel').onchange = e => { sedeId = e.target.value; aplicarSede(); rxAutomaticas(); irA(vista); };
+// S.pacTodos: ya está la lista completa de la sede (la agenda carga solo los pacientes de los turnos que muestra)
 async function cargarPacientes(){
-  const all=[]; let from=0;
+  const sede=sedeId, all=[]; let from=0;
   while(true){ const page = await q(sb.from('pacientes').select('*').eq('sede_id', sedeId).order('apellido').range(from, from+999)); all.push(...page); if (page.length<1000) break; from+=1000; }
-  S.pacientes = new Map(all.map(p=>[p.id,p])); return all;
+  if (sede===sedeId){ S.pacientes = new Map(all.map(p=>[p.id,p])); S.pacTodos = true; } return all;
 }
 const nombrePac = p => p ? [p.nombre, p.apellido].filter(Boolean).join(' ') : 'Sin paciente';
 const profById = id => (S.profAll||S.prof).find(p=>p.id===id);
@@ -952,7 +962,7 @@ async function irA(v){
   ['agenda','pacientes','pendientes','tratamientos','caja','finanzas','lab','ajustes'].forEach(x=>$('#v-'+x).hidden = x!==v);
   try{
     if (v==='agenda') await pintarAgenda();
-    if (v==='pacientes') { if(!S.pacientes.size) await cargarPacientes(); pintarPacientes(); }
+    if (v==='pacientes') { if(!S.pacTodos) await cargarPacientes(); pintarPacientes(); }
     if (v==='pendientes') await pintarPend();
     if (v==='tratamientos') await pintarTrat();
     if (v==='caja') await pintarCaja();
@@ -1164,7 +1174,7 @@ function pintarLateral(tur, hoy, manana){
   const th = tur.filter(t=>ymd(new Date(t.inicio))===ymd(hoy) && t.estado!=='cancelado');
   const cnt = k => th.filter(t=>t.estado===k).length;
   $('#d-res').innerHTML = `<div class="item"><div class="t"><b>${th.length} ${th.length===1?'turno':'turnos'} hoy</b><span>${cnt('confirmado')} confirmados · ${cnt('atendido')} atendidos · ${cnt('ausente')} ausentes</span></div></div>`;
-  pintarCumples(); pintarPendSide().catch(()=>{}); contarTrat(); pintarCierreDia().catch(()=>{});
+  pintarCumples(); pintarPendSide().catch(()=>{}); ESP.pintarLado().catch(()=>{}); contarTrat(); pintarCierreDia().catch(()=>{});
 }
 $('#r-list').addEventListener('click', async e=>{
   if (e.target.dataset.a!=='rec') return;
@@ -1179,7 +1189,7 @@ let cumplesCache=null;
 async function pintarCumples(){
   const hoy=new Date(), md=pad(hoy.getMonth()+1)+'-'+pad(hoy.getDate());
   if (!cumplesCache || cumplesCache.md!==md){
-    if (!S.pacientes.size) await cargarPacientes();
+    if (!S.pacTodos) await cargarPacientes();
     cumplesCache = { md, lista:[...S.pacientes.values()].filter(p=>p.activo && p.fecha_nac && p.fecha_nac.slice(5)===md) };
   }
   const enviados = LS.get('rn_cumple_'+ymd(hoy), []);
@@ -1196,11 +1206,11 @@ $('#c-list').addEventListener('click', e=>{
 /* ---------- diálogo turno ---------- */
 let tEdit=null, tPac=null, tNuevoId=null;
 $('#b-nuevo').onclick = () => abrirTurno(null, { fecha: ymd(aModo==='dia'?aFecha:new Date()) });
-function selPac(p){ tPac=p; setTimeout(pintarLabTurno,0); setTimeout(pintarCierreT,0); $('#t-pac-w').hidden=!!p; $('#t-pac-sel').hidden=!p; if(p) $('#t-pac-n').innerHTML=`<b>${esc(nombrePac(p))}</b> ${p.telefono?'<small class="hint">'+esc(p.telefono)+'</small>':''}`; }
+function selPac(p){ tPac=p; setTimeout(pintarLabTurno,0); setTimeout(pintarCierreT,0); ESP.botonesTurno(tEdit, !!p); $('#t-pac-w').hidden=!!p; $('#t-pac-sel').hidden=!p; if(p) $('#t-pac-n').innerHTML=`<b>${esc(nombrePac(p))}</b> ${p.telefono?'<small class="hint">'+esc(p.telefono)+'</small>':''}`; }
 $('#t-pac-x').onclick=()=>{ selPac(null); $('#t-pac-q').value=''; $('#t-pac-q').focus(); };
 async function abrirTurno(t, pre){
   if (!S.prof.length){ toast('Primero cargá un profesional en Ajustes.', true); return; }
-  if (!S.pacientes.size) { try{ await cargarPacientes(); }catch(e){} }
+  if (!S.pacTodos) { try{ await cargarPacientes(); }catch(e){} }
   tEdit=t; pre=pre||{};
   $('#t-ttl').textContent = t?'Turno':'Nuevo turno';
   const a = t?new Date(t.inicio):null;
@@ -1245,7 +1255,7 @@ $('#t-cancel').onclick=()=>$('#d-turno').close();
 $('#t-wa').onclick=()=>{ if(!tEdit) return; abrirWa(tPac, rellenar(S.tpl.recordatorio, tPac, tEdit)); };
 $('#t-del').onclick=async ()=>{
   const b=$('#t-del'); if(!b.dataset.c){ b.dataset.c='1'; b.textContent='Tocá otra vez para borrar'; return; }
-  try{ await q(sb.from('turnos').delete().eq('id', tEdit.id)); if (tEdit.profesional_id) gcalSync({ borrado:{ id:tEdit.id, profesional_id:tEdit.profesional_id } }); $('#d-turno').close(); toast('Turno borrado.'); pintarAgenda(); }catch(e){ toast(errMsg(e), true); }
+  try{ await q(sb.from('turnos').delete().eq('id', tEdit.id)); if (tEdit.profesional_id) gcalSync({ borrado:{ id:tEdit.id, profesional_id:tEdit.profesional_id } }); $('#d-turno').close(); toast('Turno borrado.'); await pintarAgenda(); ESP.seLibero(tEdit); }catch(e){ toast(errMsg(e), true); }
 };
 $('#f-turno').onsubmit = async e=>{
   e.preventDefault();
@@ -1261,7 +1271,7 @@ $('#f-turno').onsubmit = async e=>{
   const choque = row.estado!=='cancelado' && (S.fam||[]).find(f=>f.profesional_id===row.profesional_id && new Date(f.inicio)<fin && new Date(f.fin)>ini);
   const firma = choque ? choque.titulo+row.inicio+row.profesional_id : '';
   if (choque && $('#t-save').dataset.ok!==firma){ $('#t-save').dataset.ok=firma; $('#t-info').innerHTML='<b style="color:var(--bad)">Ese horario está bloqueado por una fecha familiar: '+esc(choque.titulo)+'.</b> Tocá Guardar otra vez si querés dar el turno igual.'; $('#t-save').textContent='Guardar igual'; return; }
-  $('#t-save').disabled=true;
+  $('#t-save').disabled=true; const antes=tEdit&&{...tEdit};
   // sobreturno: si se pisa con otro turno del mismo profesional y sillón, decide el usuario
   try{
     row.sobreturno=false;
@@ -1289,7 +1299,10 @@ $('#f-turno').onsubmit = async e=>{
     try{ await guardarCierre(tEdit?tEdit.id:tNuevoId, row); }catch(err){ toast('El turno se guardó, pero no el cobro: '+(esFaltaCierre(err)?FALTA_SQL8:errMsg(err)), true); }
     $('#d-turno').close(); famCache.t=0; toast(tEdit?'Turno actualizado.':'Turno reservado.');
     if (!tEdit){ aFecha = aModo==='dia' ? startDay(ini) : aFecha; if (aModo==='semana'){ const [a,b]=rango(); if(ini<a||ini>=b) aFecha=startDay(ini); } }
-    if (vista!=='agenda') irA('agenda'); else pintarAgenda();
+    ESP.invalidar();
+    if (vista!=='agenda') await irA('agenda'); else await pintarAgenda();
+    const movido = antes && (+fin<=+new Date(antes.inicio) || +ini>=+new Date(antes.fin) || row.sillon!==(antes.sillon||''));
+    if (antes && (row.estado==='cancelado' || movido)) ESP.seLibero(antes);
   }catch(err){ toast(errMsg(err), true); }
   $('#t-save').disabled=false;
 };
@@ -1348,7 +1361,7 @@ function itemTarea(t){
   return `<div class="item${t.hecho?' done':''}" data-id="${t.id}"><div class="t" data-a="editar" style="cursor:pointer"><b>${esc(tit)}</b><span>${esc([sub, t.hecho&&t.hecho_en?'hecha '+new Date(t.hecho_en).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'}):''].filter(Boolean).join(' · '))}</span></div>${t.hecho?'':venceTxt(t)}<div class="acts">${acts}</div></div>`;
 }
 async function pintarPend(){
-  if (!S.pacientes.size) await cargarPacientes();
+  if (!S.pacTodos) await cargarPacientes();
   const hechas = pdF==='hechas';
   let l = await cargarTareas(hechas);
   if (pdF==='yo') l = l.filter(t=>t.asignada_a===me.id);
@@ -1376,6 +1389,7 @@ async function pintarPend(){
       return `<div class="item" data-turno="${t.id}"><div class="t"><b>${esc(nombrePac(p))}</b><span>${t.estado==='ausente'?'Faltó':'Canceló'} el ${d.getDate()}/${d.getMonth()+1}${t.motivo?' · '+esc(t.motivo):''}</span></div><div class="acts">${p&&p.telefono?'<button class="btn wa" data-a="wa" style="padding:6px 10px">WhatsApp</button>':''}<button class="btn" data-a="dar" style="padding:6px 10px">Dar turno</button><button class="btn ghost" data-a="desc" style="padding:6px 10px" title="Quitar de la lista">✕</button></div></div>`; }).join('')
       : '<p class="hint">Nadie para reprogramar.</p>';
   }
+  await ESP.pintar(hechas);
   contarPend();
 }
 async function cargarLabVinc(l){
@@ -1454,6 +1468,7 @@ async function cerrarPendienteTrasTurno(nuevo){
   try{
     if (x.tarea && x.cerrar!==false) await q(sb.from('tareas').update({ hecho:true, hecho_en:new Date().toISOString(), hecho_por:me.id, turno_id:nuevo.id }).eq('id', x.tarea));
     if (x.tarea && x.cerrar===false) await q(sb.from('tareas').update({ turno_id:nuevo.id }).eq('id', x.tarea));
+    if (x.espera) await ESP.turnoDado(x, nuevo);
     if (x.turno) await q(sb.from('tareas').insert({ sede_id:sedeId, tipo:'turno', titulo:'Reprogramado', paciente_id:x.turno.paciente_id, turno_id:x.turno.id, hecho:true, hecho_en:new Date().toISOString(), hecho_por:me.id }));
   }catch(e){}
 }
@@ -1474,7 +1489,7 @@ $('#ta-pac-l').addEventListener('mousedown', e=>{
 });
 $('#ta-pac-q').addEventListener('blur', ()=>setTimeout(()=>$('#ta-pac-l').hidden=true,150));
 async function abrirTarea(t, tipo){
-  if (!S.pacientes.size) { try{ await cargarPacientes(); }catch(e){} }
+  if (!S.pacTodos) { try{ await cargarPacientes(); }catch(e){} }
   taEdit=t; taTipo=tipo||'tarea'; const f=$('#f-tarea'); f.reset();
   const L = taTipo==='lab';
   $('#ta-ttl').textContent = L ? (t?'Trabajo de laboratorio':'Nuevo trabajo de laboratorio') : taTipo==='turno' ? (t?'Turno por dar':'Nuevo turno por dar') : (t?'Tarea':'Nueva tarea');
@@ -1509,6 +1524,12 @@ $('#f-tarea').onsubmit=async e=>{
     $('#d-tarea').close(); toast('Guardado.'); if (vista==='pendientes') pintarPend(); else pintarPendSide().catch(()=>{});
   }catch(err){ toast(errMsg(err), true); }
 };
+
+/* ---------- CONTROLES VENCIDOS, LISTA DE ESPERA Y HUECOS (espera.js) ---------- */
+const ESP = montarEspera({ $, esc, q, S, toast, errMsg, ymd, hm, addDays, startDay, DIAS, DIAS3, nombrePac, nombreProf, profById,
+  abrirWa, rellenar, abrirTurno, abrirPaciente, abrirFicha, buscarPac, cargarPacientes, gcalSync, irA,
+  get sb(){ return sb; }, get sedeId(){ return sedeId; }, get perfil(){ return perfil; }, get vista(){ return vista; }, get turnoAbierto(){ return tEdit; },
+  alDarTurno: d => { tareaDarTurno=d; } });
 
 /* ---------- PACIENTES ---------- */
 let proximos=new Map();
@@ -1549,7 +1570,7 @@ async function abrirPaciente(p, pre, cb){
     }catch(e){}
   }
 }
-$('#pa-cancel').onclick=()=>{ $('#d-pac').close(); if(paCb) $('#d-turno').showModal(); paCb=null; };
+$('#pa-cancel').onclick=()=>{ $('#d-pac').close(); if(paCb && !$('#d-espera').open) $('#d-turno').showModal(); paCb=null; };
 $('#pa-wa').onclick=()=>{ if(paEdit) abrirWa(paEdit, 'Hola '+(paEdit.nombre||'')+'! '); };
 $('#pa-turno').onclick=()=>{ const p=paEdit; $('#d-pac').close(); abrirTurno(null,{ paciente:p, fecha:ymd(new Date()) }); };
 $('#f-pac').onsubmit = async e=>{
@@ -2203,7 +2224,7 @@ async function contarTrat(){
   }catch(e){}
 }
 async function pintarTrat(){
-  if (!S.pacientes.size) await cargarPacientes();
+  if (!S.pacTodos) await cargarPacientes();
   if (trProf===null) trProf = perfil.rol==='profesional' ? (perfil.profesional_id||'') : '';
   const ps=$('#tr-prof');
   ps.innerHTML = '<option value="">Todos los profesionales</option>' + S.prof.map(p=>`<option value="${p.id}">${esc(nombreProf(p))}</option>`).join('');
@@ -2319,7 +2340,7 @@ async function pintarCaja(){
   $('#cj-rango').hidden = cjF!=='rango';
   if (cjF==='rango' && !$('#cj-d').value){ $('#cj-d').value=ymd(addDays(new Date(),-30)); $('#cj-h').value=ymd(new Date()); }
   const [d,hh]=rangoCaja();
-  if (!S.pacientes.size) await cargarPacientes();
+  if (!S.pacTodos) await cargarPacientes();
   const pagos = await q(sb.from('pagos').select('*').eq('sede_id', sedeId).gte('fecha', d).lte('fecha', hh).order('fecha',{ascending:false}).order('creado',{ascending:false}));
   S.caja = pagos;
   const porMedio={}; pagos.forEach(p=>porMedio[p.medio]=(porMedio[p.medio]||0)+(+p.monto||0));
@@ -2367,7 +2388,7 @@ async function pintarFinanzas(){
   $('#fn-rango').hidden = fnF!=='rango';
   if (fnF==='rango' && !$('#fn-d').value){ $('#fn-d').value=ymd(addDays(new Date(),-30)); $('#fn-h').value=ymd(new Date()); }
   $('#fn-aviso').hidden=true;
-  if (!S.pacientes.size) await cargarPacientes();
+  if (!S.pacTodos) await cargarPacientes();
   try{ if (fnVista==='mov') await pintarMovimientos(); else await pintarMisNumeros(); }
   catch(e){ if (esFaltaTabla(e)){ $('#fn-aviso').textContent=FALTA_SQL; $('#fn-aviso').hidden=false; } else throw e; }
 }
@@ -2607,7 +2628,7 @@ async function pintarAjustes(){
   $('#cfg-ttl').textContent = 'Sede ' + (S.cfg.sede||'');
   c.nombre.value=S.cfg.nombre||''; c.sede.value=S.cfg.sede||''; c.direccion.value=S.cfg.direccion||''; c.hora_desde.value=S.cfg.hora_desde; c.hora_hasta.value=S.cfg.hora_hasta; c.duracion.value=S.cfg.duracion;
   $('#cfg-dias').innerHTML=[1,2,3,4,5,6,0].map(d=>`<label class="chk"><input type="checkbox" value="${d}" ${(S.cfg.dias||[]).includes(d)?'checked':''}> ${DIAS3[d]}</label>`).join('');
-  const t=$('#cfg-tpl'); ['recordatorio','cumpleanos','control','seguimiento'].forEach(k=>t[k].value=S.tpl[k]||'');
+  const t=$('#cfg-tpl'); ['recordatorio','cumpleanos','control','seguimiento'].forEach(k=>t[k].value=S.tpl[k]||''); t.hueco.value=S.tpl.hueco||TPL_HUECO;
   $('#prof-add').hidden = perfil.rol==='profesional';
   $('#prof-list').innerHTML = S.prof.map(p=>`<div class="item" data-id="${p.id}"><div class="t" style="display:flex;gap:8px;align-items:center"><span style="width:14px;height:14px;border-radius:4px;background:${esc(p.color)};flex:none"></span><b>${esc(nombreProf(p))}</b></div><span>${perfil.rol==='admin'?`<label class="hint" style="display:inline-flex;gap:4px;align-items:center;margin-right:8px" title="Qué porcentaje de lo que cobra se lleva el profesional">se lleva <input data-pct="${p.id}" type="number" min="0" max="100" value="${p.porcentaje??''}" placeholder="100" style="width:64px;padding:4px 6px">%</label>`:''}${p.activo?'':'<span class="pill">inactivo</span> '}${perfil.rol==='profesional'?'':`<button class="link" data-a="tog">${p.activo?'Desactivar':'Activar'}</button>`}</span></div>`).join('') || `<p class="hint">Todavía no hay profesionales en ${esc(S.cfg.sede||'esta sede')}.</p>`;
   $('#usr-card').hidden = !admin;
@@ -2692,7 +2713,7 @@ $('#cfg-cons').onsubmit=async e=>{ e.preventDefault(); const c=e.target;
     $('#h-sede-sel').innerHTML = S.sedes.map(x=>`<option value="${esc(x.id)}">${esc(x.nombre)}</option>`).join('');
     aplicarSede(); pintarAjustes(); toast('Guardado.');
   }catch(err){ toast(errMsg(err), true); } };
-$('#cfg-tpl').onsubmit=async e=>{ e.preventDefault(); const t=e.target; const v={...S.tpl, recordatorio:t.recordatorio.value.trim(), cumpleanos:t.cumpleanos.value.trim(), control:t.control.value.trim(), seguimiento:t.seguimiento.value.trim()};
+$('#cfg-tpl').onsubmit=async e=>{ e.preventDefault(); const t=e.target; const v={...S.tpl, recordatorio:t.recordatorio.value.trim(), cumpleanos:t.cumpleanos.value.trim(), control:t.control.value.trim(), seguimiento:t.seguimiento.value.trim(), hueco:t.hueco.value.trim()};
   try{ await q(sb.from('config').upsert({clave:'plantillas', valor:v})); S.tpl=v; toast('Mensajes guardados.'); }catch(err){ toast(errMsg(err), true); } };
 $('#prof-add').onsubmit=async e=>{ e.preventDefault(); const f=e.target;
   try{ const p=await q(sb.from('profesionales').insert({titulo:f.titulo.value.trim(), nombre:f.nombre.value.trim(), color:f.color.value, sede_id:sedeId}).select().single()); S.profAll.push(p); S.prof.push(p); f.nombre.value=''; pintarProfSelects(); pintarAjustes(); toast('Profesional agregado a '+(S.cfg.sede||'la sede')+'.'); }catch(err){ toast(errMsg(err), true); } };
@@ -3139,7 +3160,7 @@ $('#cd-egr').onclick=()=>abrirMov('egreso');
 let cbPac=null;
 function selCbPac(p){ cbPac=p; $('#cb-pac-w').hidden=!!p; $('#cb-pac-sel').hidden=!p; if(p) $('#cb-pac-n').innerHTML=`<b>${esc(nombrePac(p))}</b> ${p.telefono?'<small class="hint">'+esc(p.telefono)+'</small>':''}`; }
 $('#cd-cobro').onclick=async ()=>{
-  if (!S.pacientes.size){ try{ await cargarPacientes(); }catch(e){} }
+  if (!S.pacTodos){ try{ await cargarPacientes(); }catch(e){} }
   const f=$('#f-cobro'); f.reset(); selCbPac(null); $('#cb-pac-q').value=''; f.fecha.value=ymd(new Date());
   f.profesional_id.innerHTML=S.prof.map(p=>`<option value="${p.id}">${esc(nombreProf(p))}</option>`).join(''); f.profesional_id.value=perfil.profesional_id||(S.prof[0]||{}).id||'';
   $('#d-cobro').showModal(); setTimeout(()=>$('#cb-pac-q').focus(),50);
