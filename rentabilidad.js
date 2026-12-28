@@ -210,6 +210,19 @@ export function calcular({ d, h, ahora = new Date(), pagos = [], movs = [], turn
   const cobrado = suma(P, p => p.monto), otros = suma(M.filter(m => m.tipo === 'ingreso'), m => m.monto), entro = cobrado + otros;
   const quedo = entro - materiales - laboratorio - aProfesionales - abrir;
   const yo = profesionales.find(p => p.id === dueno), misHoras = yo ? yo.horas : 0;
+
+  // lo que suma cada uno: su parte para el consultorio menos lo que no se gastaría si ese trabajo se derivara
+  // (materiales, y sueldos solo cuando se abre nada más que para esa persona)
+  const jornada = {}, mios = TP.filter(t => t.profesional_id === dueno), tramo = t => [t.a, t.b];
+  mios.forEach(t => { const j = jornada[t.f] ||= [t.a, t.b]; j[0] = Math.min(j[0], t.a); j[1] = Math.max(j[1], t.b); });
+  const abierto = horasUnidas(TP.map(tramo)), sueldoHora = abierto ? sueldos / abierto : 0;
+  if (dueno) profesionales.filter(p => p.id !== dueno).forEach(p => {
+    const tur = TP.filter(t => t.profesional_id === p.id), l = tur.map(tramo);
+    p.juntos = Math.max(0, p.horas + misHoras - horasUnidas(l.concat(mios.map(tramo))));
+    p.solo = horasUnidas(tur.flatMap(t => { const j = jornada[t.f]; return j ? [[t.a, Math.min(t.b, j[0])], [Math.max(t.a, j[1]), t.b]].filter(([a, b]) => b > a) : [tramo(t)]; }));
+    const mat = suma(P.filter(x => x.profesional_id === p.id), x => { const f = F[famPago(x)]; return f && f.cobrado > 0 ? (+x.monto || 0) * f.mat / f.cobrado : 0; });
+    p.suma = p.queda - mat - p.solo * sueldoHora;
+  });
   const tratamientos = Object.values(F).map(x => { const queda = x.cobrado - x.mat - x.prof - x.sillon; return { ...x, queda, porHora: x.horas ? queda / x.horas : 0, pocos: x.turnos < 5 || x.horas < 3 || x.n === SIN }; })
     .sort((a, b) => a.pocos - b.pocos || b.porHora - a.porHora);
   return {
@@ -285,12 +298,12 @@ export function montarRentabilidad(app){
       + fila('Gastos del consultorio', r.gastos, '', 'gasto') + fila('Desgaste de equipos', r.equipos, 'cada compra repartida en 5 años', 'gasto')
       + fila('<b>Te quedó</b>', r.quedo, '', 'res');
 
-    $('#rt-prof').innerHTML = r.profesionales.map(p => `<tr><td><b>${esc(nombre(p.id))}</b>${p.modo === 'falta' || p.falta.length ? '<div class="hint" style="color:var(--bad)">falta cuánto se lleva</div>' : p.modo === 'trabajo' && !p.llevo ? '<div class="hint">sin pagos cargados</div>' : ''}</td><td style="text-align:right" class="desk-only">${h1(p.horas)}</td><td style="text-align:right;white-space:nowrap" class="desk-only">${plata(p.cobrado)}</td><td style="text-align:right;white-space:nowrap">${p.modo === 'dueno' ? '—' : signo(p.llevo)}</td><td style="text-align:right;white-space:nowrap"><b>${signo(p.queda)}</b></td></tr>`).join('')
+    $('#rt-prof').innerHTML = r.profesionales.map(p => `<tr><td><b>${esc(nombre(p.id))}</b>${p.modo === 'falta' || p.falta.length ? '<div class="hint" style="color:var(--bad)">falta cuánto se lleva</div>' : p.modo === 'trabajo' && !p.llevo ? '<div class="hint">sin pagos cargados</div>' : ''}${p.suma == null || p.modo === 'falta' || p.falta.length ? '' : `<div class="hint">Te suma <b style="color:var(${p.suma < 0 ? '--bad' : '--ok'})">${signo(p.suma)}</b>${p.horas ? ` · ${h1(p.juntos)} h mientras vos atendés, ${h1(p.solo)} h con el consultorio abierto solo para esa persona` : ''}</div>`}</td><td style="text-align:right" class="desk-only">${h1(p.horas)}</td><td style="text-align:right;white-space:nowrap" class="desk-only">${plata(p.cobrado)}</td><td style="text-align:right;white-space:nowrap">${p.modo === 'dueno' ? '—' : signo(p.llevo)}</td><td style="text-align:right;white-space:nowrap"><b>${signo(p.queda)}</b></td></tr>`).join('')
       || '<tr><td colspan="5" class="hint">Sin turnos ni cobros.</td></tr>';
 
     $('#rt-trat').innerHTML = r.tratamientos.map(t => `<tr${t.pocos ? ' style="opacity:.55"' : ''}><td><b>${esc(t.n)}</b><div class="hint">${t.turnos} ${t.turnos === 1 ? 'turno' : 'turnos'} · ${h1(t.horas)} h${t.pocos && t.n !== SIN ? ' · pocos datos' : ''}</div></td><td class="desk-only" style="text-align:right">${plata(t.cobrado)}</td><td style="text-align:right" class="desk-only">${signo(t.mat)}</td><td style="text-align:right" class="desk-only">${signo(t.prof)}</td><td style="text-align:right" class="desk-only">${signo(t.sillon)}</td><td style="text-align:right;white-space:nowrap">${signo(t.queda)}</td><td style="text-align:right;white-space:nowrap"><b style="color:var(${t.porHora < 0 ? '--bad' : '--ok'})">${t.horas ? signo(t.porHora) : '—'}</b></td></tr>`).join('')
       || '<tr><td colspan="7" class="hint">Sin datos en este período.</td></tr>';
-    $('#rt-calidad').textContent = r.turnos ? (r.exactos === r.turnos ? 'Todos los turnos tienen el tratamiento confirmado al cerrarlos.' : `Es aproximado: ${r.exactos} de ${r.turnos} turnos se cerraron en la app con su tratamiento. En el resto lo deduce del motivo del turno y del cobro. Los materiales sin turno se reparten según lo cobrado, y el laboratorio solo entre los trabajos que lo usan.`) : ''
+    $('#rt-calidad').textContent = (r.turnos ? (r.exactos === r.turnos ? 'Todos los turnos tienen el tratamiento confirmado al cerrarlos.' : `Es aproximado: ${r.exactos} de ${r.turnos} turnos se cerraron en la app con su tratamiento. En el resto lo deduce del motivo del turno y del cobro. Los materiales sin turno se reparten según lo cobrado, y el laboratorio solo entre los trabajos que lo usan.`) : '')
       + (r.corregidos ? ` ${r.corregidos === 1 ? 'Un cobro copiado de Benty figuraba' : r.corregidos + ' cobros copiados de Benty figuraban'} a nombre de otro profesional: acá cuentan para quien atendió el tratamiento.` : '');
   }
 
