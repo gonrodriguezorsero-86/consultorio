@@ -109,35 +109,38 @@ export function evaluarCompra({ precio, cuotas, cft, deja = 0 }, { sobra, libre,
   return { ...base, v:'ahorrar' };
 }
 
-/* ---------- Caja de Odontólogos de la Provincia de Buenos Aires ---------- */
-// La Caja no publica un dato diario: esto sale de su página y de su reglamento, y hay que revisarlo a mano.
-// De la línea común no publica la tasa (es variable y la fija el Directorio).
-export const CAJA = { visto:'2026-12-28', url:'https://www.cajaodo.org.ar/prestamos/', min:15e6, max:20e6, cuotas:24, tna:0.24, aporte:0.02 };
-const DIAS_CAJA = 120;
-// costo anual contando el aporte al fondo que se descuenta de lo que te dan
-export function cftCon(tna, n, aporte){
-  const cuota = cuotaDe(1, Math.pow(1 + tna / 12, 12) - 1, n);
-  let a = 0, b = 10;
-  for (let k = 0; k < 60; k++){ const x = (a + b) / 2; if (cuotaDe(1 - aporte, x, n) < cuota) a = x; else b = x; }
-  return (a + b) / 2;
-}
-export const cajaVigente = (hoy = new Date()) => (hoy - dia(CAJA.visto)) / 864e5 <= DIAS_CAJA;
-/* qué costo usar si no escribiste el CFT: el de la Caja cuando la compra entra en su línea, si no el más barato de los bancos */
-export function referencia(precio, cuotas, m, hoy = new Date()){
-  if (cajaVigente(hoy) && precio >= CAJA.min && precio <= CAJA.max && (!cuotas || cuotas === CAJA.cuotas)) return { cft: cftCon(CAJA.tna, CAJA.cuotas, CAJA.aporte), cuotas: CAJA.cuotas, de:'el de la Caja de Odontólogos' };
+/* ---------- créditos para el consultorio (creditos.json) ---------- */
+// Ningún banco ni la Caja publica estas líneas como dato diario: se revisan cada 2 o 3 días y se corrigen en creditos.json.
+// "visto" es el día en que se comprobó cada una. Pasado este plazo se siguen mostrando, pero ya no se usan para aconsejar.
+const DIAS_LINEA = 60;
+export const vigente = (l, hoy = new Date()) => (hoy - dia(l.visto)) / 864e5 <= DIAS_LINEA;
+export const sugeridas = (lineas, hoy = new Date()) => (lineas || []).filter(l => l.sugerir && l.cft > 0 && vigente(l, hoy)).sort((a, b) => a.cft - b.cft);
+/* qué costo usar si no escribiste el CFT: el más barato de los que aceptan ese monto y esas cuotas */
+export function referencia(precio, cuotas, m, lineas, hoy = new Date()){
+  const l = sugeridas(lineas, hoy).find(x => precio >= (x.min || 0) && precio <= (x.max || Infinity) && (!cuotas || (x.cuotas ? x.cuotas.includes(cuotas) : cuotas <= x.maxCuotas)));
   const c = m && !m.viejas && m.creditos[0];
+  if (l && !(c && c.cft < l.cft)) return { cft: l.cft, cuotas: cuotas || (l.cuotas ? l.cuotas[0] : Math.min(24, l.maxCuotas)), de: l.n };
   return c ? { cft: c.cft, cuotas: cuotas || 12, de:'el más barato de los bancos' } : null;
+}
+
+/* ---------- cauciones ---------- */
+const COSTO_BROKER = 0.0242;     // lo que se queda el broker por año: 2 puntos más IVA
+const MARGEN_CAUCION = 0.05;     // avisa si después de ese costo paga 5 puntos más que el plazo fijo y los fondos
+const diaArg = d => new Date(d - 3 * 36e5).toISOString().slice(0, 10);
+/* filas de ArgentinaDatos (tasas en %). Solo valen las actualizadas hoy: la tasa cambia todos los días */
+export function mejorCaucion(filas, ahorro, hoy = new Date()){
+  const l = (filas || []).filter(x => x.plazo >= 1 && x.plazo <= 30 && x.montoContado >= 1e6 && x.tasaActual > 0 && x.tasaActual < 300 && x.fechaActualizacion && diaArg(new Date(x.fechaActualizacion)) === diaArg(hoy)).sort((a, b) => b.tasaActual - a.tasaActual)[0];
+  if (!l) return null;
+  const tna = l.tasaActual / 100 - COSTO_BROKER, otra = Math.max(0, ...(ahorro || []).filter(x => x.k === 'pf' || x.k === 'fci').map(x => x.tna));
+  return { dias: l.plazo, bruta: l.tasaActual / 100, tna, tea: tea(tna, l.plazo), otra, alerta: otra > 0 && tna - otra >= MARGEN_CAUCION - 1e-9 };
 }
 
 /* ---------- pantalla ---------- */
 const HORAS_CACHE = 6;
-const LINEAS = [
-  ['Banco Provincia: Préstamo para Profesionales y Negocios', 'https://www.bancoprovincia.com.ar/mvc/productos/creditos/ProfNeg/condiciones_prof_neg'],
-  ['Banco Nación: créditos para pymes', 'https://www.bna.com.ar/Empresas/pymes/creditos']
-];
+const DIAS_NOVEDAD = 14;
 export function montarAsesor(app){
   const { $, esc, plata, cargarMis, guardarMis, resumen, dueno, ultimoPago, LS, abrir } = app;
-  let r = null, per = null, m = null, turno = 0, a = null;
+  let r = null, per = null, m = null, turno = 0, a = null, cred = null, cau = null;
   const plan = () => { const x = app.mis; x.ases ||= {}; x.ases.deudas ||= []; x.ases.compra ||= {}; return x.ases; };
   const personal = () => suma(app.mis.pers || [], g => num(g.v));
   const signo = v => (v < 0 ? '− ' : '') + plata(Math.abs(v));
@@ -153,6 +156,21 @@ export function montarAsesor(app){
     if (pf && series && (!completo || (fci && letras && creditos && rem))) LS.set('rn_mercado', { t: Date.now(), completo: !!completo, m: x });
     return x;
   }
+  // las líneas de crédito están en la misma app
+  async function lineas(){
+    try{ const x = await fetch('creditos.json'); if (!x.ok) throw new Error('HTTP ' + x.status); return await x.json(); }
+    catch(e){ console.warn('Asesor, créditos:', e.message); return null; }
+  }
+  // esta tasa se mueve durante el día: se guarda media hora y no tiene respaldo en GitHub
+  async function cauciones(){
+    const g = LS.get('rn_cauciones', null);
+    if (g && Date.now() - g.t < 18e5) return g.l;
+    try{
+      const x = await fetch(BASES[0] + 'cauciones/ars', { signal: AbortSignal.timeout(8000) });
+      if (!x.ok) throw new Error('HTTP ' + x.status);
+      const l = await x.json(); LS.set('rn_cauciones', { t: Date.now(), l }); return l;
+    }catch(e){ return null; }
+  }
   async function cuentas(){
     await cargarMis();
     per = periodo(await ultimoPago());
@@ -166,36 +184,45 @@ export function montarAsesor(app){
     const yo = turno;   // si mientras tanto cambia la sede, el usuario o entra al asesor, este aviso ya no va
     await cargarMis();
     if (!app.mis.rent || !dueno()) return;   // todavía no cargó los datos de Rentabilidad
-    const [x, mk] = await Promise.all([cuentas(), mercado(false)]);
+    const [x, mk, filas, cr] = await Promise.all([cuentas(), mercado(false), cauciones(), lineas()]);
     if (!x || per.viejo || yo !== turno) return;
     const y = aconsejar({ r: x, personal: personal(), plan: plan(), m: mk }), c = y.consejos.find(z => z.k !== 'saldo-viejo' && z.k !== 'saldo') || y.consejos[0];
-    if (!c) return;
-    const visto = LS.get('rn_ases_visto', {});
-    if (visto.k === c.k && Date.now() - visto.t < 7 * 864e5) return;
+    const visto = LS.get('rn_ases_visto', {}), vistos = LS.get('rn_ases_vistos', {}), hoy = diaArg(new Date());
+    const q = mk && !mk.viejas ? mejorCaucion(filas, mk.ahorro) : null, nov = cr && cr.novedad, apurado = c && (c.k === 'falta' || c.k === 'deuda');
     const paga = y.plazoFijo ? ` Hoy un plazo fijo paga hasta ${pc(y.plazoFijo.tna)} anual.` : '';
-    const txt = { falta:'hay algo para revisar en las cuentas de los últimos meses.', deuda:'conviene adelantar una deuda antes que ahorrar.', colchon:'la plata guardada puede estar rindiendo sin perder disponibilidad.', invertir:'hay plata que podés poner a rendir.' + paga, sobra:'está quedando plata todos los meses y podés hacerla rendir.' + paga, 'saldo-viejo':'actualizá cuánta plata hay guardada para recibir consejos.' }[c.k];
-    if (!txt) return;
-    box.innerHTML = `<div class="card" style="margin:10px 14px 0;padding:10px 12px;border-color:var(--acc);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Asesor financiero:</b> ${esc(txt)}</span><span style="display:flex;gap:8px"><button class="btn ghost" data-a="no" style="padding:6px 10px">Ahora no</button><button class="btn" data-a="ver" style="padding:6px 10px">Ver</button></span></div>`;
-    box.onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; box.hidden = true; if (b.dataset.a === 'no') LS.set('rn_ases_visto', { k: c.k, t: Date.now() }); else abrir(); };
+    const avisos = [];
+    // una caución con buen margen vale solo por hoy, y solo si hay plata para poner
+    if (q && q.alerta && !apurado && (y.sobra > 0 || y.libre > 0)) avisos.push({ id:'caucion', hasta: hoy, txt:`hoy las cauciones a ${q.dias === 1 ? '1 día' : q.dias + ' días'} pagan ${pc(q.tna)} anual, contra ${pc(q.otra)} de un plazo fijo o un fondo.` });
+    const txt = c && { falta:'hay algo para revisar en las cuentas de los últimos meses.', deuda:'conviene adelantar una deuda antes que ahorrar.', colchon:'la plata guardada puede estar rindiendo sin perder disponibilidad.', invertir:'hay plata que podés poner a rendir.' + paga, sobra:'está quedando plata todos los meses y podés hacerla rendir.' + paga, 'saldo-viejo':'actualizá cuánta plata hay guardada para recibir consejos.' }[c.k];
+    const consejo = txt && !(visto.k === c.k && Date.now() - visto.t < 7 * 864e5) ? { k: c.k, txt } : null;
+    if (consejo && apurado) avisos.push(consejo);
+    if (nov && nov.texto && (Date.now() - dia(nov.fecha)) / 864e5 <= DIAS_NOVEDAD) avisos.push({ id:'novedad', hasta: nov.id, txt: nov.texto[0].toLowerCase() + nov.texto.slice(1) });
+    if (consejo && !apurado) avisos.push(consejo);
+    const v = avisos.find(z => z.k || vistos[z.id] !== z.hasta);
+    if (!v) return;
+    box.innerHTML = `<div class="card" style="margin:10px 14px 0;padding:10px 12px;border-color:var(--acc);display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Asesor financiero:</b> ${esc(v.txt)}</span><span style="display:flex;gap:8px"><button class="btn ghost" data-a="no" style="padding:6px 10px">Ahora no</button><button class="btn" data-a="ver" style="padding:6px 10px">Ver</button></span></div>`;
+    box.onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; box.hidden = true; if (v.id) LS.set('rn_ases_vistos', { ...vistos, [v.id]: v.hasta }); else if (b.dataset.a === 'no') LS.set('rn_ases_visto', { k: v.k, t: Date.now() }); if (b.dataset.a !== 'no') abrir(); };
     box.hidden = false;
   }
 
   async function pintar(){
     const yo = ++turno;
     if (!r) $('#as-consejos').innerHTML = '<p class="hint">Haciendo las cuentas y buscando las tasas de hoy…</p>';
-    const [x, mk] = await Promise.all([cuentas(), mercado(true)]);
+    const [x, mk, filas, cr] = await Promise.all([cuentas(), mercado(true), cauciones(), lineas()]);
     if (yo !== turno) return;
-    r = x; m = mk; $('#ases-aviso').hidden = true;
+    r = x; m = mk; cred = cr; cau = mk && !mk.viejas ? mejorCaucion(filas, mk.ahorro) : null; $('#ases-aviso').hidden = true;
     formulario(); dibujar();
   }
 
   function credito(caja){
     const banco = m && !m.viejas && m.creditos[0], inf = m && m.inflacion != null ? `, contra ${pc(m.inflacion)} de inflación esperada` : '';
     const bancos = banco ? `El préstamo más barato de los bancos cuesta ${pc(banco.cft)} por año con todo incluido${inf}.` : '';
-    if (!cajaVigente()) return bancos && caja('dato', 'Crédito: solo para algo que deje más de lo que cuesta', bancos + ' Preguntá también en la Caja de Odontólogos. Probá tu compra acá abajo.');
-    const cft = cftCon(CAJA.tna, CAJA.cuotas, CAJA.aporte), cuota = cuotaDe(CAJA.min, Math.pow(1 + CAJA.tna / 12, 12) - 1, CAJA.cuotas);
-    return caja('dato', 'Si vas a sacar un crédito, preguntá primero en la Caja de Odontólogos', `Tiene un préstamo especial de ${plata(CAJA.min)} a ${plata(CAJA.max)} al ${pc(CAJA.tna)} fijo, en ${CAJA.cuotas} cuotas: cerca de ${pc(cft)} por año con el aporte que descuentan. ${bancos} La cuota por ${plata(CAJA.min)} es de ${plata(cuota)}: ${cuota <= a.cuotaMax ? 'entra en lo que podés pagar' : 'pasa de lo que podés pagar sin ajustarte'}. El cupo es limitado y no se puede cancelar antes. Sirve si lo que comprás deja más de lo que cuesta.`);
+    const [l, ...otras] = sugeridas(cred && cred.lineas);
+    if (!l) return bancos && caja('dato', 'Crédito: solo para algo que deje más de lo que cuesta', bancos + ' Preguntá también en la Caja de Odontólogos. Probá tu compra acá abajo.');
+    const n = l.cuotas ? l.cuotas[0] : l.maxCuotas, monto = l.min || 1e7, cuota = cuotaDe(monto, Math.pow(1 + l.tna / 12, 12) - 1, n), o = otras.find(x => !x.min || x.min < monto);
+    return caja('dato', 'Si vas a sacar un crédito, empezá por estos', `<b>${esc(l.n)}</b>: ${montos(l)}${pc(l.tna)} de tasa ${esc(l.tasa)}, ${l.aprox ? 'cerca de ' : ''}${pc(l.cft)} por año con todo. La cuota por ${plata(monto)} en ${n} cuotas es de ${plata(cuota)}${l.tasa === 'variable' ? ' al principio' : ''}: ${cuota <= a.cuotaMax ? 'entra en lo que podés pagar' : 'pasa de lo que podés pagar sin ajustarte'}. ${esc(l.detalle)}${o ? ` ${l.min ? `Si necesitás menos de ${plata(l.min)}, mirá` : 'Mirá también'} <b>${esc(o.n)}</b>: ${pc(o.cft)} por año, tasa ${esc(o.tasa)}.` : ''} ${bancos} Un crédito sirve si lo que comprás deja más de lo que cuesta.`);
   }
+  const montos = l => l.min && l.max ? `${plata(l.min)} a ${plata(l.max)}, ` : l.max ? `hasta ${plata(l.max)}, ` : l.min ? `desde ${plata(l.min)}, ` : '';
   function dibujar(){
     if (!r){ $('#as-res').innerHTML = ''; $('#as-consejos').innerHTML = '<p>Todavía no hay cobros cargados, así que no puedo calcular lo que queda.</p>'; pintarMercado(); return; }
     const pers = personal(); a = aconsejar({ r, personal: pers, meta: num(app.mis.ahorro), plan: plan(), m });
@@ -215,7 +242,7 @@ export function montarAsesor(app){
       colchon: () => caja('bien', 'Usá lo guardado como reserva y que rinda mientras tanto', `Te faltan ${plata(c.falta)} para tener ${MESES_COLCHON} meses de gastos cubiertos${c.meses ? `; a este ritmo llegás en ${c.meses} ${c.meses === 1 ? 'mes' : 'meses'}` : ''}. Hasta ahí no la inmovilices.${rinde(c.opcion, c.monto)}`),
       invertir: () => caja('bien', `Podés invertir ${plata(c.monto)}`, `Ya tenés cubiertos ${MESES_COLCHON} meses de gastos y esto es lo que pasa de ahí.${rinde(c.opcion, c.monto)}${real(c.opcion)}${c.larga && c.larga !== c.opcion && c.larga.tea > c.opcion.tea ? ` Lo que no vayas a necesitar por unos meses puede ir a una letra del Tesoro (${esc(c.larga.n.split(' ').pop())}, ${pc(c.larga.tna)} anual).` : ''}`),
       sobra: () => caja('bien', `Te quedan unos ${plata(c.monto)} por mes para ahorrar`, `Es el promedio de los últimos 3 meses completos.${c.meta ? (c.cubre ? ` Alcanza para tu meta de ahorro de ${plata(c.meta)}.` : ` Tu meta es ${plata(c.meta)}: faltan ${plata(c.meta - c.monto)}.`) : ''}`)
-    })[c.k]()).join('') + (a.sobra > 0 ? credito(caja) : '');
+    })[c.k]()).join('') + (cau && cau.alerta && !a.consejos.some(c => c.k === 'falta' || c.k === 'deuda') ? caja('bien', 'Hoy las cauciones pagan bien', `A ${cau.dias === 1 ? '1 día' : cau.dias + ' días'} dan ${pc(cau.tna)} anual después de lo que cobra el broker, contra ${pc(cau.otra)} de lo mejor entre plazo fijo y fondos. Se hacen desde un broker y la plata queda quieta hasta que vence. La tasa cambia durante el día: mirala antes de operar.`) : '') + (a.sobra > 0 ? credito(caja) : '');
     const falta = [];
     if (per.viejo) falta.push(`Los cobros están cargados completos hasta el ${fecha(per.h)}, así que esto no refleja lo último.`);
     if (r.faltan.pct.length || r.faltan.fijos.length || r.sinNombre.length) falta.push('Faltan datos en Rentabilidad: el resultado puede ser menor.');
@@ -226,19 +253,18 @@ export function montarAsesor(app){
   }
 
   function pintarMercado(){
-    const v = cajaVigente();
-    $('#as-caja').innerHTML = `<tr><td><b>Caja de Odontólogos: préstamo especial</b><div class="hint">${plata(CAJA.min)} a ${plata(CAJA.max)} · ${CAJA.cuotas} cuotas fijas · dos garantes · cupo limitado</div></td><td style="text-align:right;white-space:nowrap"><b>${v ? pc(cftCon(CAJA.tna, CAJA.cuotas, CAJA.aporte)) : 'Consultar'}</b>${v ? `<div class="hint">${pc(CAJA.tna)} + aporte</div>` : ''}</td></tr>
-      <tr><td><b>Caja de Odontólogos: afiliados activos</b><div class="hint">$ 2.000.000 a $ 10.000.000 · 6 a 60 cuotas · uno o dos garantes</div></td><td style="text-align:right;white-space:nowrap"><b>Consultar</b><div class="hint">tasa variable</div></td></tr>`;
-    $('#as-caja-n').innerHTML = `Para la Caja: un año de afiliación, sin deudas ni declaraciones juradas atrasadas, y una cuota de hasta el 30% del ingreso que declaraste. <a href="${CAJA.url}" target="_blank" rel="noopener">Ver y simular en la Caja</a>. Visto el ${fecha(CAJA.visto)}${v ? '' : ': puede haber cambiado'}; esto no se actualiza solo.`;
+    const ls = cred ? cred.lineas.map(l => ({ ...l, ok: vigente(l) })).sort((x, y) => (x.cft || x.tna || 9) - (y.cft || y.tna || 9)) : [], link = (u, t) => /^https:\/\//.test(u || '') ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t);
+    $('#as-lineas').innerHTML = ls.map(l => { const costo = l.cft || l.tna; return `<tr><td><b>${link(l.url, l.n)}</b><div class="hint">${montos(l)}${l.cuotas ? l.cuotas.join(' o ') : 'hasta ' + l.maxCuotas} cuotas${l.tasa ? ' · tasa ' + esc(l.tasa) : ''}</div><div class="hint">${esc(l.detalle)}${l.ok ? '' : ` Visto el ${fecha(l.visto)}: puede haber cambiado.`}</div></td><td style="text-align:right;white-space:nowrap"><b>${costo && l.ok ? (l.aprox && l.cft ? '≈ ' : '') + pc(costo) : 'Consultar'}</b>${costo && l.ok ? `<div class="hint">${l.cft ? 'tasa ' + pc(l.tna) : 'sin impuestos ni gastos'}</div>` : ''}</td></tr>`; }).join('') || '<tr><td class="hint">No pude traer los créditos. Volvé a entrar.</td></tr>';
+    $('#as-lineas-n').innerHTML = cred ? `Revisado el ${fecha(cred.revisado)}. El banco decide si te lo da y cuánto: preguntá siempre el CFT. Para la Caja hace falta un año de afiliación y no tener deudas ni declaraciones juradas atrasadas.${(cred.noSirven || []).map(x => ` No sirve: ${link(x.url, x.n)}, ${esc(x.motivo)}.`).join('')}` : '';
     if (!m){ $('#as-ahorro').innerHTML = $('#as-cred').innerHTML = '<tr><td class="hint">No pude traer las tasas. Revisá internet y volvé a entrar.</td></tr>'; $('#as-fuente').textContent = $('#as-grandes').textContent = ''; return; }
-    $('#as-ahorro').innerHTML = m.ahorro.map(o => `<tr><td><b>${esc(o.n)}</b><div class="hint">${esc(o.quien)}</div><div class="hint">${esc(o.detalle)}</div></td><td style="text-align:right;white-space:nowrap"><b>${pc(o.tna)}</b><div class="hint">${pc(o.tea)} en un año</div></td></tr>`).join('') || '<tr><td class="hint">Sin datos.</td></tr>';
+    const filas = cau ? [...m.ahorro, { n:`Caución a ${cau.dias === 1 ? '1 día' : cau.dias + ' días'}`, quien:'desde un broker', tna: cau.tna, tea: cau.tea, detalle:`Paga ${pc(cau.bruta)}; acá ya descontamos cerca de 2,4 puntos del broker. La plata queda quieta hasta que vence.` }].sort((x, y) => y.tea - x.tea) : m.ahorro;
+    $('#as-ahorro').innerHTML = filas.map(o => `<tr><td><b>${esc(o.n)}</b><div class="hint">${esc(o.quien)}</div><div class="hint">${esc(o.detalle)}</div></td><td style="text-align:right;white-space:nowrap"><b>${pc(o.tna)}</b><div class="hint">${pc(o.tea)} en un año</div></td></tr>`).join('') || '<tr><td class="hint">Sin datos.</td></tr>';
     $('#as-grandes').textContent = m.grandes.length ? 'Plazo fijo en los bancos grandes: ' + m.grandes.map(x => x.n.replace('Banco ', '') + ' ' + pc(x.tna)).join(' · ') + '.' : '';
     $('#as-cred').innerHTML = m.creditos.slice(0, 5).map(c => `<tr><td><b>${esc(c.n)}</b><div class="hint">${c.enlace ? `<a href="${esc(c.enlace)}" target="_blank" rel="noopener">${esc(c.linea)}</a>` : esc(c.linea)}${c.cond ? ' · ' + esc(c.cond) : ''}${c.meses ? ' · hasta ' + c.meses + ' meses' : ''}</div></td><td style="text-align:right;white-space:nowrap"><b>${pc(c.cft)}</b></td></tr>`).join('') || '<tr><td class="hint">Sin datos.</td></tr>';
-    $('#as-lineas').innerHTML = 'Para equipar el consultorio, pedí también la tasa de estas líneas, que no publican un dato diario: ' + LINEAS.map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${esc(n)}</a>`).join(' · ') + '. Preguntá siempre el CFT.';
     $('#as-fuente').textContent = (m.viejas ? 'Ojo: estas tasas no están al día, así que no las uso para aconsejar. ' : '') + (m.fecha ? `Datos del Banco Central al ${fecha(m.fecha)} y tarifarios de los bancos, vía ArgentinaDatos. ` : '') + 'Es una guía: confirmá la tasa antes de operar y consultá a tu contador por los impuestos.';
   }
 
-  const ref = () => { const c = plan().compra; return referencia(num(c.precio), num(c.cuotas), m); };
+  const ref = () => { const c = plan().compra; return referencia(num(c.precio), num(c.cuotas), m, cred && cred.lineas); };
   function pintarCompra(){
     const c = plan().compra, precio = num(c.precio), out = $('#as-compra-out'), escrito = c.cft !== '' && c.cft != null, rf = ref(), cft = escrito ? num(c.cft) / 100 : rf && rf.cft;
     $('#f-ascompra').cft.placeholder = rf ? (Math.round(rf.cft * 1000) / 10).toLocaleString('es-AR') : '60';
@@ -253,7 +279,7 @@ export function montarAsesor(app){
       ahorrar: ['ok', 'Conviene ahorrar y comprarlo después', `${junta}${num(c.deja) ? '' : ' Si el equipo te va a dejar plata por mes, cargalo: puede cambiar la respuesta.'}`]
     }[v.v];
     out.innerHTML = `<div style="font:600 17px var(--head);color:var(--${t[0]})">${t[1]}</div><p style="margin:4px 0 8px;font-size:14px;line-height:1.5">${t[2]}</p>
-      <div class="item"><div class="t"><b>Cuota</b><span>${v.n} cuotas · CFT ${pc(cft)}${escrito ? '' : ` (${rf.de})`}</span></div><b>${plata(v.cuota)}</b></div>
+      <div class="item"><div class="t"><b>Cuota</b><span>${v.n} cuotas · CFT ${pc(cft)}${escrito ? '' : ` (${esc(rf.de)})`}</span></div><b>${plata(v.cuota)}</b></div>
       <div class="item"><div class="t"><b>Total que pagás</b><span>${m && m.inflacion != null ? `en plata de hoy, ${v.extra >= 0 ? plata(v.extra) + ' más' : plata(-v.extra) + ' menos'} que al contado` : 'sin descontar inflación'}</span></div><b>${plata(v.total)}</b></div>`;
   }
 
