@@ -3364,17 +3364,19 @@ async function sincronizarBenty(d, src, origin){
     for(let i=0;i<ponerBid.length;i+=10){ say(`Vinculando pacientes con Benty… ${i}/${ponerBid.length}`); await Promise.all(ponerBid.slice(i,i+10).map(([id,bid])=>sb.from('pacientes').update({ benty_id:bid }).eq('id', id).is('benty_id', null))); }
     // turnos
     say('Actualizando turnos…');
+    const iso=s=>new Date(Date.UTC(+s.slice(0,4),+s.slice(4,6)-1,+s.slice(6,8),+s.slice(8,10),+s.slice(10,12))).toISOString();
     const [rD,rH]=d.rango;
+    // Benty devuelve meses enteros: lo que queda fuera del período no se toca (si no, se intentaría cargar de nuevo)
+    const enRango=t=>{ const x=+new Date(iso(t.ini)); return x>=+new Date(rD) && x<+new Date(rH); };
     const ex=await todas('turnos','id,paciente_id,profesional_id,inicio,fin,estado,motivo,sillon,benty_id,cierre,origen,sobreturno', qq=>qq.gte('inicio', rD).lt('inicio', rH));
     const exBid=new Map(), exKey=new Map(); ex.forEach(t=>{ if(t.benty_id) exBid.set(t.benty_id,t); exKey.set(t.paciente_id+'|'+(+new Date(t.inicio)), t); });
-    const iso=s=>new Date(Date.UTC(+s.slice(0,4),+s.slice(4,6)-1,+s.slice(6,8),+s.slice(8,10),+s.slice(10,12))).toISOString();
     const ins=[], upd=[], visto=new Set(); let sinPac=0;
-    for(const t of d.turnos){ const p=t.pac&&pid[t.pac.bid]; if(!p){ sinPac++; continue; }
+    for(const t of d.turnos){ if(!enRango(t)) continue; const p=t.pac&&pid[t.pac.bid]; if(!p){ sinPac++; continue; }
       const row={ sede_id:sedeId, paciente_id:p, profesional_id:profMap[t.prof]||null, inicio:iso(t.ini), fin:iso(t.fin), motivo:t.motivo||'', estado:B_EST[t.estado]||'reservado', sillon:sillon[t.ofi]||'', benty_id:t.bid, origen:'benty' };
       const e=exBid.get(t.bid)||exKey.get(p+'|'+(+new Date(row.inicio)));
       if (row.estado==='atendido') row.cierre={ origen:'benty' }; // copiado: no aparece como "sin cerrar"
       if (!e){ ins.push(row); continue; }
-      if (e.cierre) delete row.cierre;
+      if (e.cierre) row.cierre=e.cierre; // se manda igual: en un lote, la columna que falta en una fila se guarda vacía
       visto.add(e.id);
       // lo que se cerró en la app manda: Benty no pisa "atendido" ni "ausente"
       if (e.cierre || ['atendido','ausente'].includes(e.estado)) row.estado=e.estado;

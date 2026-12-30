@@ -2,9 +2,9 @@
 @font-face{font-family:Figtree;src:url(fuentes/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
 :root{
   --sans:Figtree,"Segoe UI",system-ui,sans-serif;--head:Figtree,"Segoe UI",system-ui,sans-serif;
-  --bg:#f5f7f8;--card:#fff;--ink:#1a2126;--mut:#5d6a73;--line:#e3e8eb;--line2:#eef1f3;--track:#e9edf0;
-  --acc:#F5C400;--acc-ink:#1a2126;--soft:#fff7d6;--soft-ink:#6b5500;
-  --pri:#1a2126;--pri-h:#333d45;--pri-ink:#fff;--nav-on:#fff3bf;--nav-ink:#1a2126;
+  --bg:#f1f7f8;--card:#fff;--ink:#142a30;--mut:#526970;--line:#dde8ea;--line2:#e9f1f2;--track:#e2ecee;
+  --acc:#0b7d8c;--acc-ink:#fff;--soft:#d9f0f2;--soft-ink:#0a5662;
+  --pri:#0b6b78;--pri-h:#095863;--pri-ink:#fff;--nav-on:#dcf1f3;--nav-ink:#0a5662;
   --bad:#c0362c;--ok:#1c7a4c;--r:10px;--r2:14px;
   --sh:0 1px 2px rgba(20,35,45,.05);--sh2:0 16px 48px rgba(20,35,45,.18)}
 html,body{font-size:14.5px;-webkit-font-smoothing:antialiased}
@@ -26,7 +26,7 @@ input::placeholder,textarea::placeholder{color:#7d8a92}
 .btn.wa{background:#e3f5ea;border-color:#e3f5ea;color:#14633b}
 @media(hover:hover){
   .btn:hover{background:var(--pri-h);border-color:var(--pri-h)}
-  .btn.acc:hover{background:#ffd21f;border-color:#ffd21f}
+  .btn.acc:hover{background:#0a6a77;border-color:#0a6a77}
   .btn.ghost:hover,.btn.danger:hover{background:#f3f6f7;border-color:#b9c4ca}
   .btn.wa:hover{background:#d0eedb;border-color:#d0eedb}
 }
@@ -101,7 +101,7 @@ dialog{border:0;box-shadow:var(--sh2)}dialog::backdrop{background:rgba(22,34,42,
 .auth h2{text-align:center}.auth .btn{padding:11px 14px}
 
 /* menú */
-.logo{font-weight:800}
+.logo{font-weight:800}.logo i{color:#F5C400}
 nav.tabs{background:var(--track)}nav.tabs button{font-weight:550}
 nav.tabs button::before{content:"";display:none;width:20px;height:20px;flex:none;background:currentColor;-webkit-mask:var(--ic) center/20px no-repeat;mask:var(--ic) center/20px no-repeat}
 nav.tabs [data-v=agenda]{--ic:url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 2.8V6M16 2.8V6"/></svg>')}
