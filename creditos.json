@@ -1,24 +1,30 @@
 {
-  "revisado": "2026-12-28",
-  "novedad": { "id": "2026-12-28-pymes", "fecha": "2026-12-28", "texto": "Hay créditos para equipar el consultorio más baratos que un préstamo personal." },
+  "revisado": "2026-12-30",
+  "novedad": { "id": "2026-12-30-bna-digital", "fecha": "2026-12-30", "texto": "Banco Nación tiene un crédito online para insumos y gastos, más barato que un préstamo personal." },
   "lineas": [
     {
       "n": "Caja de Odontólogos: préstamo especial",
       "detalle": "Dos garantes, cupo limitado y sin cancelación anticipada. La cuota no puede pasar del 30% del ingreso que declaraste.",
       "min": 15000000, "max": 20000000, "cuotas": [24], "tna": 0.24, "cft": 0.2952, "aprox": true, "tasa": "fija", "sugerir": true,
-      "url": "https://www.cajaodo.org.ar/prestamos/", "visto": "2026-12-28"
+      "url": "https://www.cajaodo.org.ar/prestamos/", "visto": "2026-12-30"
     },
     {
       "n": "Banco Provincia: equipamiento con proveedores adheridos",
       "detalle": "Para comprar equipos nuevos o usados. Preguntá si tu proveedor dental está adherido. También hay una opción variable, que hoy cuesta 31,7%.",
       "min": null, "max": null, "cuotas": [48], "tna": 0.33, "cft": 0.3848, "tasa": "fija", "sugerir": false,
-      "url": "https://www.bancoprovincia.com.ar/web/empresas_proveedoras", "visto": "2026-12-27"
+      "url": "https://www.bancoprovincia.com.ar/web/empresas_proveedoras", "visto": "2026-12-30"
     },
     {
       "n": "Banco Provincia: inversión productiva",
       "detalle": "Equipos y reformas, para personas o empresas de cualquier rubro. El monto depende de la calificación del banco.",
       "min": null, "max": null, "maxCuotas": 60, "tna": 0.3483, "cft": 0.4096, "tasa": "variable", "sugerir": true,
-      "url": "https://www.bancoprovincia.com.ar/CDN/Get/A5388_Banca_Empresa_tasas_costos_condiciones_vigentes", "visto": "2026-12-27"
+      "url": "https://www.bancoprovincia.com.ar/CDN/Get/A5388_Banca_Empresa_tasas_costos_condiciones_vigentes", "visto": "2026-12-30"
+    },
+    {
+      "n": "Banco Nación: crédito online con garantía digital",
+      "detalle": "Solo para capital de trabajo: insumos y gastos, no equipos. Pide 3 años en ARCA. El tope es de $ 1.300.000 a $ 13.600.000 según la categoría de monotributo, o $ 20.000.000 si sos responsable inscripto. Preguntá cuánto cuesta la garantía.",
+      "min": null, "max": 20000000, "cuotas": [36], "tna": 0.41, "cft": null, "tasa": "fija", "sugerir": false,
+      "url": "https://bna.com.ar/Empresas/Novedades/GarantiaBIND", "visto": "2026-12-15"
     },
     {
       "n": "Banco Ciudad: monotributistas, a sola firma",
@@ -30,19 +36,19 @@
       "n": "Banco Provincia: Profesionales y Negocios",
       "detalle": "Para monotributistas y autónomos con un año en ARCA y facturación de microempresa. Las condiciones publicadas vencieron el 30/11/2026: confirmalas en la app del banco.",
       "min": 100000, "max": 3000000, "maxCuotas": 24, "tna": 0.742, "cft": 1.0544, "tasa": "fija", "sugerir": false,
-      "url": "https://www.bancoprovincia.com.ar/mvc/productos/creditos/ProfNeg/condiciones_prof_neg", "visto": "2026-12-14"
+      "url": "https://www.bancoprovincia.com.ar/mvc/productos/creditos/ProfNeg/condiciones_prof_neg", "visto": "2026-12-30"
     },
     {
       "n": "Caja de Odontólogos: afiliados activos",
       "detalle": "Uno o dos garantes. La Caja no publica la tasa: se ve en su simulador.",
       "min": 2000000, "max": 10000000, "maxCuotas": 60, "tna": null, "cft": null, "tasa": "variable", "sugerir": false,
-      "url": "https://www.cajaodo.org.ar/prestamos/", "visto": "2026-12-28"
+      "url": "https://www.cajaodo.org.ar/prestamos/", "visto": "2026-12-30"
     },
     {
       "n": "Banco Nación: inversión productiva para pymes",
       "detalle": "De 50 a 72 meses, con hasta 6 de gracia. El banco no publica la tasa.",
       "min": null, "max": null, "maxCuotas": 72, "tna": null, "cft": null, "tasa": "", "sugerir": false,
-      "url": "https://bna.com.ar/Empresas/Pymes/CreditoInversionProductivaINV", "visto": "2026-12-28"
+      "url": "https://bna.com.ar/Empresas/Pymes/CreditoInversionProductivaINV", "visto": "2026-12-30"
     }
   ],
   "noSirven": [
